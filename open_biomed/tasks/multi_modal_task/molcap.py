@@ -5,11 +5,12 @@ import os
 os.environ["TOKENIZERS_PARALLELISM"] = "false"
 import sys
 sys.path.append(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
-
+sys.path.append(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))))
 import argparse
 import json
 from tqdm import tqdm
 import numpy as np
+import pdb
 
 import torch
 import torch.nn as nn
@@ -19,8 +20,7 @@ from transformers import BertTokenizerFast
 from nltk.translate.bleu_score import corpus_bleu
 from nltk.translate.meteor_score import meteor_score
 from rouge_score import rouge_scorer
-
-from datasets.molcap_dataset import SUPPORTED_MOLCAP_DATASET
+from open_biomed.datasets.molcap_dataset import SUPPORTED_MOLCAP_DATASET
 from models.multimodal.text2mol import Text2MolMLP
 from models.task_model.molcap_model import MolCapModel, GraphEnhancedMolCapModel
 

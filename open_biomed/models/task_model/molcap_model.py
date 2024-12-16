@@ -60,7 +60,7 @@ class GraphEnhancedMolCapModel(nn.Module):
             ckpt = torch.load(config["graph"]["init_checkpoint"])
             if "param_key" in config["graph"]:
                 ckpt = ckpt[config["graph"]["param_key"]]
-            self.graph_encoder.load_state_dict(ckpt)
+            self.graph_encoder.load_state_dict(ckpt, strict=False)
         if config["graph"]["stop_grad"]:
             for k, v in self.graph_encoder.named_parameters():
                 v.requires_grad = False
@@ -110,7 +110,10 @@ class GraphEnhancedMolCapModel(nn.Module):
             #encoder_attention_mask = torch.cat([torch.ones(B, 1).to(device), node_attention_mask, mol["structure"]["SMILES"]["attention_mask"]], dim=1)
             encoder_attention_mask = torch.cat([torch.ones(B, 1).to(device), node_attention_mask], dim=1)
         else:
-            graph_feats = self.graph_encoder.encode_structure(mol["structure"]["graph"], proj=False)
+            if "MoMu" in self.graph_encoder.__class__.__name__ :
+                graph_feats = self.graph_encoder.graph_encoder(mol["structure"]["graph"])[0]
+            else:
+                graph_feats = self.graph_encoder.encode_structure(mol["structure"]["graph"], proj=False)
             graph_feats = self.graph_projector(graph_feats)
             h = BaseModelOutput(
                 last_hidden_state=torch.cat([graph_feats.unsqueeze(1), smi_feats], dim=1),

@@ -29,6 +29,8 @@ from feature.kg_featurizer import SUPPORTED_KG_FEATURIZER
 from feature.text_featurizer import SUPPORTED_TEXT_FEATURIZER
 from utils import to_clu_sparse, SmilesTokenizer
 
+import pdb
+
 def one_hot_encoding(x, allowable_set, encode_unknown=False):
     """One-hot encoding.
     """
@@ -164,7 +166,8 @@ class MolTransformerTokFeaturizer(BaseFeaturizer):
         super(MolTransformerTokFeaturizer, self).__init__()
         self.max_length = config["max_length"]
         self.tokenizer = self.name2tokenizer[config["transformer_type"]].from_pretrained(config["model_name_or_path"], model_max_length=self.max_length)
-
+        # self.tokenizer = self.name2tokenizer[config["transformer_type"]].from_pretrained('laituan245/molt5-base-smiles2caption', model_max_length=self.max_length)
+        # pdb.set_trace()
     def __call__(self, data):
         result = self.tokenizer(data, max_length=self.max_length, padding=True, truncation=True)
         return result

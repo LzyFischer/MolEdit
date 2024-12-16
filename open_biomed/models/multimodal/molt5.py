@@ -3,6 +3,7 @@ import torch.nn as nn
 
 from transformers import T5Tokenizer, T5ForConditionalGeneration
 from models.base_models import MolEncoder, TextEncoder
+import pdb
 
 class MolT5(MolEncoder, TextEncoder):
     def __init__(self, config):
@@ -14,14 +15,11 @@ class MolT5(MolEncoder, TextEncoder):
                 v.requires_grad = False
         self.hidden_size = self.main_model.config.hidden_size
         self.output_dim = self.hidden_size
+        self.config = config
 
     def forward(self, encoder_outputs, encoder_attention_mask, decoder_attention_mask, labels):
-        return self.main_model(
-            encoder_outputs=encoder_outputs,
-            attention_mask=encoder_attention_mask,
-            decoder_attention_mask=decoder_attention_mask,
-            labels=labels
-        ).loss
+        return self.main_model(encoder_outputs=encoder_outputs,attention_mask=encoder_attention_mask,decoder_attention_mask=decoder_attention_mask,labels=labels
+        )
         
     def encode(self, text):
         return self.main_model.encoder(**text).last_hidden_state

@@ -1,16 +1,16 @@
 #!/bin/bash
 MODE="test"
-MODEL="molfm"
+MODEL="momu"
 DEVICE=$1
 EPOCHS=300
 
 python open_biomed/tasks/multi_modal_task/molcap.py \
 --device ${DEVICE} \
---config_path ./configs/molcap/${MODEL}-molt5-multnodes.json \
+--config_path ./configs/molcap/${MODEL}-molt5.json \
 --dataset chebi-20 \
---dataset_path ../datasets/molcap/chebi-20 \
---output_path ../ckpts/finetune_ckpts/molcap-multnodes/checkpoints_${i}.pth \
---caption_save_path ../assets/molcap/${MODEL}-captions.txt \
+--dataset_path ./datasets/molcap/chebi-20 \
+--output_path ./ckpts/finetune_ckpts/molcap-multnodes/checkpoints_${i}.pth \
+--caption_save_path ./assets/molcap/${MODEL}-captions.txt \
 --mode ${MODE} \
 --epochs ${EPOCHS} \
 --num_workers 1 \

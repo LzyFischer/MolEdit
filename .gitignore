@@ -145,6 +145,8 @@ cython_debug/
 !/ckpts/**/.placeholder
 !/datasets/**/.placeholder
 
+results/*
+
 #files
 *.csv
 *.pt

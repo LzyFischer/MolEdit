@@ -13,6 +13,8 @@ from utils.mol_utils import load_mol2vec
 
 from models.base_models import MolEncoder, TextEncoder
 
+import pdb
+
 class Text2MolMLP(MolEncoder, TextEncoder):
     def __init__(self, ninp, nout, nhid, model_name_or_path, cid2smiles_path, cid2vec_path, mol2vec_output_path=None):
         super(Text2MolMLP, self).__init__()
@@ -59,8 +61,8 @@ class Text2MolMLP(MolEncoder, TextEncoder):
             smi = smi.replace("\\\\", "\\")
             if cid2smiles[cid] == '*':
                 continue
-            mol = Chem.MolFromSmiles(smi)
-            smi = Chem.MolToSmiles(mol, isomericSmiles=True)
+            # mol = Chem.MolFromSmiles(smi)
+            # smi = Chem.MolToSmiles(mol, isomericSmiles=True)
             smiles2cid[smi] = cid
 
         cid2vec = {}
@@ -72,6 +74,11 @@ class Text2MolMLP(MolEncoder, TextEncoder):
         for smi in smiles2cid:
             if smiles2cid[smi] in cid2vec:
                 self.smiles2vec[smi] = cid2vec[smiles2cid[smi]]
+        
+        # save smiles2vec to readable files by human
+        with open('smiles2vec.txt', 'w') as f:
+            for smi in self.smiles2vec:
+                f.write(f"{smi}\t{self.smiles2vec[smi]}\n")
 
     def forward(self, smi, text, device):
         text = self.text_tokenizer(text, max_length=512, padding='max_length', truncation=True, return_tensors='pt')
