@@ -23,7 +23,7 @@ class Text2SMILESModel(nn.Module):
                 ckpt = torch.load(config["text"]["init_checkpoint"])
                 if "param_key" in config["text"]:
                     ckpt = ckpt[config["text"]["param_key"]]
-                self.text_encoder.load_state_dict(ckpt)
+                self.text_encoder.load_state_dict(ckpt, strict=False)
             self.text_projector = nn.Sequential(
                 nn.Linear(config["text"]["output_dim"], self.generate_model.hidden_size),
                 nn.ReLU(inplace=True),

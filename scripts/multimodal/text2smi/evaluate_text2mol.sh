@@ -2,11 +2,11 @@
 TMP="./tmps"
 SDF_FILE=${TMP}"/tmp.sdf"
 OUT_FILE=${TMP}"/tmp.csv"
-M2V_FILE="../assets/m2v_model.pkl"
+M2V_FILE="./assets/m2v_model.pkl"
 
 python open_biomed/utils/mol_utils.py \
 --mode write_sdf \
---cid2smiles_file ./assets/molcap/text2mol_data/cid_to_smiles.pkl \
+--cid2smiles_file ./assets/molcap/text2mol/cid_to_smiles.pkl \
 --output_file $1 \
 --sdf_file ${SDF_FILE}
 

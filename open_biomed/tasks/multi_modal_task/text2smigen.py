@@ -5,11 +5,13 @@ import os
 os.environ["TOKENIZERS_PARALLELISM"] = "false"
 import sys
 sys.path.append(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+sys.path.append(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))))
 
 import argparse
 import json
 from tqdm import tqdm
 import numpy as np
+import pdb
 
 import torch
 from torch.utils.data import DataLoader
@@ -20,7 +22,7 @@ RDLogger.DisableLog('rdApp.*')
 from nltk.translate.bleu_score import corpus_bleu
 from Levenshtein import distance as lev
 
-from datasets.molcap_dataset import SUPPORTED_MOLCAP_DATASET
+from open_biomed.datasets.molcap_dataset import SUPPORTED_MOLCAP_DATASET
 from models.multimodal.text2mol import Text2MolMLP
 from models.task_model.text2smi_model import Text2SMILESModel
 
@@ -44,7 +46,7 @@ def train_text2smi(train_loader, val_loader, test_loader, test_dataset, model, a
 
         for mol in train_loader:
             mol = ToDevice(mol, device)
-            loss = model(mol)
+            loss = model(mol).loss
             optimizer.zero_grad()
             loss.backward()
             optimizer.step()
@@ -55,9 +57,9 @@ def train_text2smi(train_loader, val_loader, test_loader, test_dataset, model, a
                 logger.info("Steps=%d Training Loss=%.4lf" % (step, running_loss.get_average()))
                 running_loss.reset()
         val_text2smi(val_loader, model, device)
-        if (epoch + 1) % 10 == 0:
+        if (epoch + 1) % 1 == 0:
             torch.save({'model_state_dict': model.state_dict()}, os.path.join(args.output_path, "checkpoint_" + str(epoch) + ".pth"))
-            print(test_text2smi(test_dataset, test_loader, model, args, device))
+        #     print(test_text2smi(test_dataset, test_loader, model, args, device))
     return model
 
 def val_text2smi(val_loader, model, device):
@@ -68,7 +70,7 @@ def val_text2smi(val_loader, model, device):
     with torch.no_grad():
         for mol in val_loader:
             mol = ToDevice(mol, device)
-            loss = model(mol)
+            loss = model(mol).loss
             val_loss += loss.detach().cpu().item()
     logger.info("validation loss %.4lf" % (val_loss / len(val_loader)))
     return val_loss / len(val_loader)
@@ -82,11 +84,15 @@ def test_text2smi(test_dataset, test_loader, model, args, device):
     for i, mol in enumerate(tqdm(test_loader)):
         mol = ToDevice(mol, device)
         output = model.decode(mol, num_beams=5, max_length=512)
-        outputs += output
-        if i <= 3:
+        for o in output:
+            outputs.append(o)
+        if i <= 10:
             for j in range(5):
                 logger.info("Generated:    %s" % outputs[-j])
-                logger.info("Ground truth: %s" % gts[len(outputs) - j])
+                try:
+                    logger.info("Ground truth: %s" % gts[len(outputs) - j])
+                except:
+                    pass
                 logger.info("------------------------------------------------------")
 
     N = len(outputs)
@@ -197,8 +203,14 @@ if __name__ == "__main__":
     train_dataset = SUPPORTED_MOLCAP_DATASET[args.dataset](args.dataset_path, config["data"]["mol"], split="train")
     val_dataset = SUPPORTED_MOLCAP_DATASET[args.dataset](args.dataset_path, config["data"]["mol"], split="validation")
     test_dataset = SUPPORTED_MOLCAP_DATASET[args.dataset](args.dataset_path, config["data"]["mol"], split="test")
+    smiles = train_dataset.smiles[:20]
+    texts = train_dataset.texts[:20]
+    train_dataset = torch.utils.data.Subset(train_dataset, range(20))
+    train_dataset.smiles = smiles
+    train_dataset.texts = texts
+    
     collator = MolCollator(config["data"]["mol"])
-    train_dataloader = DataLoader(train_dataset, args.batch_size, shuffle=True, collate_fn=collator, num_workers=args.num_workers)
+    train_dataloader = DataLoader(train_dataset, args.batch_size, shuffle=False, collate_fn=collator, num_workers=args.num_workers)
     val_dataloader = DataLoader(val_dataset, args.batch_size, shuffle=False, collate_fn=collator, num_workers=args.num_workers)
     test_dataloader = DataLoader(test_dataset, args.batch_size, shuffle=False, collate_fn=collator, num_workers=args.num_workers)
 
@@ -210,9 +222,9 @@ if __name__ == "__main__":
         train_text2smi(train_dataloader, val_dataloader, test_dataloader, test_dataset, model, args, device)
     elif args.mode == "test":
         if os.path.exists(args.output_path):
-            state_dict = torch.load(args.output_path, map_location=device)["model_state_dict"]
+            state_dict = torch.load(args.output_path + '/checkpoint_17.pth', map_location=device)["model_state_dict"]
             model.load_state_dict(state_dict)
-        results = test_text2smi(test_dataset, test_dataloader, model, args, device)
+        results = test_text2smi(train_dataset, train_dataloader, model, args, device)
         print(results)
     elif args.mode == "traintest":
         train_text2smi(train_dataloader, val_dataloader, test_dataloader, test_dataset, model, args, device)

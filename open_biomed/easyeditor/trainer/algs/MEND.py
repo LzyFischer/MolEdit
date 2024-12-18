@@ -29,6 +29,12 @@ from ..utils import _inner_params, _logits
 
 LOG = logging.getLogger(__name__)
 
+"""
+TODO
+1. add GNN for the delta and x networks
+2. forward have to utilize GNN (how to use GNN for forward?) how to modify use one function
+"""
+
 
 def update_counter(x, m, s, k):
     new_m = m + (x - m) / k
@@ -55,7 +61,6 @@ class GradientTransform(nn.Module):
         self.register_buffer("u_s", torch.full((x_dim,), float("nan")))
         self.register_buffer("v_s", torch.full((delta_dim,), float("nan")))
         self.register_buffer("k", torch.full((1,), float("nan")))
-
         MlpClass = getattr(local_nn, cfg.mlp_class)
         LOG.info(f"Building Gradient Transform with MLP class {MlpClass}")
 
@@ -111,6 +116,8 @@ class GradientTransform(nn.Module):
             self.mlp1, self.mlp2 = ID(), delta_net()
         else:
             self.mlp1, self.mlp2 = x_net(), delta_net()
+
+
 
     def forward(self, u, v, param_idx=None):
         u, v = u.to(torch.float32), v.to(torch.float32)

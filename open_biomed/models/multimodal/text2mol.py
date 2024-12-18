@@ -18,7 +18,7 @@ import pdb
 class Text2MolMLP(MolEncoder, TextEncoder):
     def __init__(self, ninp, nout, nhid, model_name_or_path, cid2smiles_path, cid2vec_path, mol2vec_output_path=None):
         super(Text2MolMLP, self).__init__()
-        if mol2vec_output_path is not None:
+        if mol2vec_output_path is not None and False:
             self.smiles2vec = load_mol2vec(mol2vec_output_path)
         else:
             self._prepare_smi2vec(cid2smiles_path, cid2vec_path)
