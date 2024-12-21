@@ -79,6 +79,7 @@ def dict_to(d, device):
 
 
 def safe_backward(loss, parameters, accumulate=1, allow_unused=False):
+    # pdb.set_trace()
     parameters = list(parameters)  # Capture the generator output
     grads = torch.autograd.grad(loss, parameters, allow_unused=allow_unused)
     nan, inf = False, False
@@ -95,7 +96,7 @@ def safe_backward(loss, parameters, accumulate=1, allow_unused=False):
             if p.grad is None:
                 p.grad = g / accumulate
             else:
-                p.grad += g / accumulate
+                p.grad = p.grad + g / accumulate
     else:
         LOG.info(f"Skipping grad accumulation because inf: {inf} nan: {nan}")
 

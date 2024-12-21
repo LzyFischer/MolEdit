@@ -45,6 +45,7 @@ def train_text2smi(train_loader, val_loader, test_loader, test_dataset, model, a
         #model.train()
 
         for mol in train_loader:
+            pdb.set_trace()
             mol = ToDevice(mol, device)
             loss = model(mol).loss
             optimizer.zero_grad()

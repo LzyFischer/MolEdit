@@ -12,7 +12,6 @@ python open_biomed/tasks/edit_task/capedit.py \
 --config_path ./configs/capedit/${MODEL}-molt5.json \
 --dataset chebi-20 \
 --dataset_path ./datasets/moledit/locality_molecules.json \
-# --output_path ./ckpts/finetune_ckpts/capedit/${MODEL}/checkpoint_9.pth \
 --caption_save_path ./tmps/capedit/${MODEL}-captions.txt \
 --mode ${MODE} \
 --epochs ${EPOCHS} \

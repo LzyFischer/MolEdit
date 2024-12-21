@@ -23,7 +23,6 @@ from .utils import (
     safe_backward,
     time_delta_seconds,
 )
-import pdb
 
 LOG = logging.getLogger(__name__)
 
@@ -226,6 +225,7 @@ class BaseTrainer:
 
         if not self.config.eval_only:
             LOG.info(f"Training complete after {self.global_iter+1} steps.")
+
         if not self.config.final_eval:
             return
 

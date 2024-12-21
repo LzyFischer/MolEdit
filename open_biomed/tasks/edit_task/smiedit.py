@@ -20,9 +20,12 @@ from nltk.translate.bleu_score import corpus_bleu
 from nltk.translate.meteor_score import meteor_score
 from rouge_score import rouge_scorer
 
-from datasets.molcap_dataset import SUPPORTED_MOLCAP_DATASET
+from easyeditor.dataset.smiedit_dataset import SUPPORTED_SMIEDIT_DATASET
 from models.multimodal.text2mol import Text2MolMLP
-from models.task_model.molcap_model import MolCapModel, GraphEnhancedMolCapModel
+from models.edit.multimodal_trainer import MultimodalTrainer
+from models.edit.smiedit_trainer import SmiEditTrainer
+from easyeditor.trainer.training_hparams import MENDMultimodalTrainingHparams
+from easyeditor.trainer.training_hparams import MENDRMultimodalTrainingHparams
 
 from utils import AverageMeter, ToDevice, MolCollator
 
@@ -35,11 +38,12 @@ import pdb
 def add_arguments(parser):
     parser.add_argument("--device", type=str, default="cuda:0")
     parser.add_argument("--config_path", type=str, default="")
-    parser.add_argument('--dataset', type=str, default='chebi-20')
+    parser.add_argument('--dataset', type=str, default='reliability')
+    parser.add_argument("--loc_dataset", type=str, default='locality')
     parser.add_argument("--dataset_path", type=str, default='../datasets/moledit/chebi-20')
     parser.add_argument("--output_path", type=str, default="../ckpts/edit_ckpts/caption.pth")
     parser.add_argument("--caption_save_path", type=str, default="../assets/capedit/outputs.txt")
-    parser.add_argument("--mode", type=str, default="train")
+    parser.add_argument("--mode", type=str, default="train", choices=["train", "eval"])
     parser.add_argument("--epochs", type=int, default=10)
     parser.add_argument("--num_workers", type=int, default=1)
     parser.add_argument("--patience", type=int, default=3)
@@ -50,6 +54,12 @@ def add_arguments(parser):
     parser.add_argument("--text2mol_bert_path", type=str, default="../ckpts/text_ckpts/scibert_scivocab_uncased/")
     parser.add_argument("--text2mol_data_path", type=str, default="../assets/molcap/text2mol/")
     parser.add_argument("--text2mol_ckpt_path", type=str, default="../ckpts/fusion_ckpts/text2mol/test_outputfinal_weights.320.pt")
+
+
+EDIT_HPARAMS_DICT = {
+    'MEND': MENDMultimodalTrainingHparams,
+    'MENDR': MENDRMultimodalTrainingHparams
+}
 
 if __name__ == "__main__":
     logging.basicConfig(
@@ -66,29 +76,29 @@ if __name__ == "__main__":
 
     config = json.load(open(args.config_path))
 
-    # load dataset
     """Here we load dataset from knowledge editing task, only train and test datasets are used"""
-    train_dataset = SUPPORTED_CAPEDIT_DATASET[args.dataset](args.dataset_path, "train", config["data"]["mol"]["featurizer"])
-    eval_dataset = SUPPORTED_CAPEDIT_DATASET[args.dataset](args.dataset_path, "eval", config["data"]["mol"]["featurizer"])
-    locality_dataset = SUPPORTED_CAPEDIT_DATASET[args.dataset](args.dataset_path, config["data"]["mol"]["featurizer"])
+    edit_model_name = config['edit_config_path'].split('/')[1]
 
+    training_hparams = EDIT_HPARAMS_DICT[edit_model_name].from_hparams(config['edit_config_path'], config, args)
+    train_dataset = SUPPORTED_SMIEDIT_DATASET[args.dataset](args.dataset_path, 100, training_hparams)
+    eval_dataset = SUPPORTED_SMIEDIT_DATASET[args.dataset](args.dataset_path, 100, training_hparams)
     # load model and knowledge editing model
     """load the model and load the pretrained weights"""
-    trainer = MultimodalTrainer(
-        config=hparams,
-        train_set=train_ds,
-        val_set=eval_ds
-    )
+    
+    if args.mode == "train":        
+        trainer = SmiEditTrainer(
+            config=training_hparams,
+            train_set=train_dataset,
+            val_set=eval_dataset
+        )
 
-    trainer.run()
+        trainer.run()
+    else:
+        # evalulate the knowlege editing model with val
+        trainer = SmiEditTrainer(
+            config=training_hparams,
+            train_set=eval_dataset,
+            val_set=eval_dataset
+        )
 
-
-
-    # evalulate the knowlege editing model with val
-    trainer = MultimodalTrainer(
-        config=hparams,
-        train_set=eval_ds,
-        val_set=eval_ds
-    )
-
-    trainer.run()
+        trainer.run()

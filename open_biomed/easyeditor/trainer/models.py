@@ -12,6 +12,7 @@ sys.path.append("/project/uvadm/zhenyu/project/OpenBioMed/open_biomed")
 from easyeditor.trainer.utils import scr
 
 from models.task_model.molcap_model import MolCapModel, GraphEnhancedMolCapModel
+from models.task_model.text2smi_model import Text2SMILESModel
 
 import pdb
 import warnings
@@ -78,12 +79,18 @@ def get_model(config):
     if config.model_class == "BertClassifier":
         model = BertClassifier(config.model_name)
     elif config.model_name == "MoMu":
-        from models.multimodal.momu import MoMuTextEncoder
-
-        if config.cfg["data"]["mol"]["featurizer"]["structure"]["name"] == "MultiScale":
-            model = GraphEnhancedMolCapModel(config.cfg["network"])
+        if config.args.config_path.split('/')[2] == 'smiedit':
+            model = Text2SMILESModel(config.cfg['network'])
+        elif config.args.config_path.split('/')[2] == 'capedit':
+            
+            if config.cfg["data"]["mol"]["featurizer"]["structure"]["name"] == "MultiScale":
+                model = GraphEnhancedMolCapModel(config.cfg["network"])
+            else:
+                model = MolCapModel(config.cfg["network"])
         else:
-            model = MolCapModel(config.cfg["network"])
+            raise ValueError(
+            f"The existing tasks can only be smiedit or capedit"
+        )
         
     elif config.model_name == "blip2":
         from .blip2_models.blip2_opt import Blip2OPT
@@ -125,14 +132,18 @@ def get_model(config):
     
     if config.args.output_path is not None:
         LOG.info(f"Loading model initialization from {config.args.output_path}")
-        state_dict = torch.load(config.cfg['network']['graph']['init_checkpoint'], map_location=config.args.device)['state_dict']
-        try:
+        if config.args.config_path.split('/')[2] == 'smiedit':
+            state_dict = torch.load(config.args.output_path, map_location=config.args.device)['model_state_dict']
             model.load_state_dict(state_dict)
-        except RuntimeError:
-            LOG.info("Default load failed; stripping prefix and trying again.")
-            state_dict = {'graph_encoder.' + k if not k.startswith('graph_projector.') else k : v for k, v in state_dict.items()}   
-            # the reason why strict = False is the generate model here already load the state_dict (MolT5）
-            res = model.load_state_dict(state_dict, strict=False) 
+        elif config.args.config_path.split('/')[2] == 'capedit':
+            state_dict = torch.load(config.cfg['network']['graph']['init_checkpoint'], map_location=config.args.device)['state_dict']
+            try:
+                model.load_state_dict(state_dict)
+            except RuntimeError:
+                LOG.info("Default load failed; stripping prefix and trying again.")
+                state_dict = {'graph_encoder.' + k if not k.startswith('graph_projector.') else k : v for k, v in state_dict.items()}   
+                # the reason why strict = False is the generate model here already load the state_dict (MolT5）
+                res = model.load_state_dict(state_dict, strict=False) 
         LOG.info("Loaded model initialization")
 
     if config.dropout is not None:

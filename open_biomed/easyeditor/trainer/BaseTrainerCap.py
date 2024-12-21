@@ -12,7 +12,8 @@ from .utils import *
 from omegaconf import OmegaConf
 from .models import *
 from torch.utils.data import Dataset, DataLoader
-from ..util.alg_train_dict import ALG_TRAIN_DICT
+import sys 
+sys.path.append("/project/uvadm/zhenyu/project/OpenBioMed/open_biomed/easyeditor")
 import importlib
 from .utils import (
     EarlyStopper,
@@ -22,16 +23,23 @@ from .utils import (
     safe_backward,
     time_delta_seconds,
 )
+from nltk.translate.bleu_score import corpus_bleu
+from nltk.translate.meteor_score import meteor_score
+from rouge_score import rouge_scorer
+from transformers import BertTokenizerFast
+import pdb
 
 LOG = logging.getLogger(__name__)
 
 
-class BaseTrainer:
+class BaseTrainerCap:
     def __init__(self, config, train_set: Dataset, val_set: Dataset):
+        # super().__init__(config, train_set, val_set)
         LOG.info(f'Config: {config}')
         model_ = get_model(config)
         if 'qwen2' in config.model_name.lower():
             model_.bfloat16()
+        from util.alg_train_dict import ALG_TRAIN_DICT
         self.alg_module = ALG_TRAIN_DICT[config.alg.upper()]
         LOG.info(f"Loading class {config.alg.upper()} from module {self.alg_module}")
         self.model = self.alg_module(model_, config, lambda: copy.deepcopy(model_))
@@ -67,6 +75,8 @@ class BaseTrainer:
             collate_fn = train_set.collate_gpt_fn
         elif 'mistral' in self.config.model_name.lower():
             collate_fn = train_set.collate_gpt_fn
+        elif 'momu' in self.config.model_name.lower():
+            collate_fn = train_set.collate_fn
         else:
             raise NotImplementedError(f'Model {self.config.model_class} not supported yet.')
 
@@ -74,6 +84,9 @@ class BaseTrainer:
                                        shuffle=True, collate_fn=collate_fn)
         self.val_loader = DataLoader(val_set, batch_size=self.config.val_batch_size,
                                        shuffle=False, collate_fn=collate_fn)
+
+        # val_batch = next(iter(self.val_loader))
+        # model_.decode(val_batch['edit_inner'], 5, 512)
 
         if self.config.eval_only:
             # Eval once and quit
@@ -83,7 +96,6 @@ class BaseTrainer:
             self.OptimizerClass = getattr(torch.optim, config.opt)
             LOG.info(f"Building optimizer {self.OptimizerClass} with lr {config.lr}")
             self.opt = self.OptimizerClass(self.model.outer_parameters(), lr=config.lr)
-
         if config.archive is not None:
             archive, config.archive = load_archive(str(config.archive))
             self.model.load_state_dict(archive["model"])
@@ -93,7 +105,10 @@ class BaseTrainer:
                     self.model.opt.load_state_dict(archive["opt"])
                 else:
                     self.opt.load_state_dict(archive["opt"])
-            del archive["opt"]
+            try:
+                del archive["opt"]
+            except:
+                pass
 
             self.archive = (
                 archive  # Save for later to load e.g. lr_opt params if they exist
@@ -112,6 +127,7 @@ class BaseTrainer:
         self.save_path = f"{model_dir}/{safe_model_name}"
 
         self.start_time = formatted_timestamp()
+        self.bert_tokenizer = BertTokenizerFast.from_pretrained(self.config.args.text2mol_bert_path)
 
     def save_state(self, stats):
         if (self.config.debug and not self.config.save) or self.config.eval_only:
@@ -179,11 +195,14 @@ class BaseTrainer:
         for epoch in range(self.epoches):
             if should_stop:
                 break
+            # batch loop
+            output_list = []
             for i, batch in enumerate(self.train_loader):
                 self.global_iter += 1
                 if self.global_iter >= self.config.max_iters:
                     should_stop = True
                     break
+                # train step
                 if not self.config.eval_only:
                     if self.config.alg == 'MALMEN':  
                         n_edits_batch.append(batch)
@@ -192,19 +211,23 @@ class BaseTrainer:
                             averager.add(train_info)
                             n_edits_batch = []
                     else:
-                        train_info = self.train_step(batch)
+                        train_info, output_dict = self.train_step(batch)
                         averager.add(train_info)
+                        output_list.append(output_dict)
 
                     if self.global_iter % self.config.log_interval == 0:
                         avg_info = averager.average()
                         averager.reset()
                         self.echo(self.global_iter, avg_info)
+                # eval step
                 if self.global_iter % self.config.val_interval == 0:
                     if self.config.alg == 'MALMEN':
                         val_info = self.model.valid(config=self.config, loader=self.val_loader, val_set=self.val_set, steps=self.config.val_steps)
                     else:
                         val_info = self.validate(steps=self.config.val_steps)
+                    # output info
                     self.echo(self.global_iter, val_info)
+                    # save state and early stop
                     if True:
                         self.save_state(val_info)  # New best
                     if stopper.should_stop():
@@ -213,15 +236,29 @@ class BaseTrainer:
                         )
                         should_stop = True
                         break
+            # end of epoch, prossess output_list, and generate evaluate info
+            edit_outputs = [item['edit_output'] for item in output_list]
+            edit_outputs = [item for sublist in edit_outputs for item in sublist]
+            post_edit_outputs = [item['post_edit_output'] for item in output_list]
+            post_edit_outputs = [item for sublist in post_edit_outputs for item in sublist]
+            gt_outputs = [item['gt_output'] for item in output_list]
+            gt_outputs = [item for sublist in gt_outputs for item in sublist]
+            base_outputs = [item['base_output'] for item in output_list]
+            base_outputs = [item for sublist in base_outputs for item in sublist]
+            post_base_outputs = [item['post_base_output'] for item in output_list]
+            post_base_outputs = [item for sublist in post_base_outputs for item in sublist]
 
+            self.evaluate_smi(edit_outputs, gt_outputs, base_outputs, post_edit_outputs, post_base_outputs)
+        
         if not self.config.eval_only:
             LOG.info(f"Training complete after {self.global_iter+1} steps.")
-
         if not self.config.final_eval:
             return
 
+        # final evaluation
         if not self.config.eval_only:
             if (not self.config.debug) or self.config.save:
+                # loal model from best checkpoint
                 if self.config.model_parallel:
                     archive = torch.load(self.save_path)
                     LOG.info(
@@ -236,7 +273,8 @@ class BaseTrainer:
                     self.model.to("cpu")
                     self.model.load_state_dict(archive["model"])
                     self.model.to(self.config.device)
-
+        
+        # final evaluation
         val_steps = self.config.val_steps if self.config.debug else None
         if self.config.alg == 'MALMEN':
             val_info = self.model.valid(log=True, steps=val_steps, config=self.config, loader=self.val_loader, val_set=self.val_set)
@@ -255,3 +293,47 @@ class BaseTrainer:
             )
             LOG.info("Wrote results to:")
             LOG.info(results_path)
+
+    def evaluate_smi(self, edit_outputs, post_edit_outputs, gt_outputs, base_outputs, post_base_outputs):
+        self.evaluate_pair(edit_outputs, gt_outputs, 'edit')
+        self.evaluate_pair(post_edit_outputs, gt_outputs, 'post_edit')
+        self.evaluate_pair(base_outputs, post_base_outputs, 'base')
+
+    def evaluate_pair(self, outputs, gts, name):
+        output_tokens = []
+        gt_tokens = []
+        meteor_scores = []
+        rouge_scores = []
+        text2mol_scores = []
+        scorer = rouge_scorer.RougeScorer(['rouge1', 'rouge2', 'rougeL'])
+        for i in range(len(outputs)):
+            output_tokens.append(self.bert_tokenizer.tokenize(outputs[i], truncation=True, max_length=512, padding='max_length'))
+            output_tokens[i] = list(filter(('[PAD]').__ne__, output_tokens[i]))
+            output_tokens[i] = list(filter(('[CLS]').__ne__, output_tokens[i]))
+            output_tokens[i] = list(filter(('[SEP]').__ne__, output_tokens[i]))
+
+            gt_tokens.append(self.bert_tokenizer.tokenize(gts[i], truncation=True, max_length=512, padding='max_length'))
+            gt_tokens[i] = list(filter(('[PAD]').__ne__, gt_tokens[i]))
+            gt_tokens[i] = list(filter(('[CLS]').__ne__, gt_tokens[i]))
+            gt_tokens[i] = [list(filter(('[SEP]').__ne__, gt_tokens[i]))]
+
+            meteor_scores.append(meteor_score(gt_tokens[i], output_tokens[i]))
+            rouge_scores.append(scorer.score(outputs[i], gts[i]))
+        bleu2 = corpus_bleu(gt_tokens, output_tokens, weights=(0.5, 0.5))
+        bleu4 = corpus_bleu(gt_tokens, output_tokens, weights=(0.25, 0.25, 0.25, 0.25))
+        
+        # logging
+        if self.model.training:
+            LOG.info(f"Training {name} BLEU-2: {bleu2}")
+            LOG.info(f"Training {name} BLEU-4: {bleu4}")
+            LOG.info(f"Training {name} METEOR: {np.mean(meteor_scores)}")
+            LOG.info(f"Training {name} ROUGE-1: {np.mean([rs['rouge1'].fmeasure for rs in rouge_scores])}")
+            LOG.info(f"Training {name} ROUGE-2: {np.mean([rs['rouge2'].fmeasure for rs in rouge_scores])}")
+            LOG.info(f"Training {name} ROUGE-L: {np.mean([rs['rougeL'].fmeasure for rs in rouge_scores])}")
+        else:
+            LOG.info(f"Validation {name} BLEU-2: {bleu2}")
+            LOG.info(f"Validation {name} BLEU-4: {bleu4}")
+            LOG.info(f"Validation {name} METEOR: {np.mean(meteor_scores)}")
+            LOG.info(f"Validation {name} ROUGE-1: {np.mean([rs['rouge1'].fmeasure for rs in rouge_scores])}")
+            LOG.info(f"Validation {name} ROUGE-2: {np.mean([rs['rouge2'].fmeasure for rs in rouge_scores])}")
+            LOG.info(f"Validation {name} ROUGE-L: {np.mean([rs['rougeL'].fmeasure for rs in rouge_scores])}")

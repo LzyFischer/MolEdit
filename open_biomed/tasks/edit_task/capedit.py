@@ -40,8 +40,8 @@ def add_arguments(parser):
     parser.add_argument("--config_path", type=str, default="")
     parser.add_argument('--dataset', type=str, default='reliability')
     parser.add_argument("--loc_dataset", type=str, default='locality')
-    parser.add_argument("--dataset_path", type=str, default='../datasets/moledit/chebi-20')
-    parser.add_argument("--output_path", type=str, default="../ckpts/edit_ckpts/caption.pth")
+    parser.add_argument("--dataset_path", type=str, default='./datasets/moledit/chebi-20')
+    parser.add_argument("--output_path", type=str, default="./ckpts/edit_ckpts/caption.pth")
     parser.add_argument("--caption_save_path", type=str, default="../assets/capedit/outputs.txt")
     parser.add_argument("--mode", type=str, default="train", choices=["train", "eval"])
     parser.add_argument("--epochs", type=int, default=10)
@@ -51,9 +51,9 @@ def add_arguments(parser):
     parser.add_argument("--weight_decay", type=float, default=0)
     parser.add_argument("--batch_size", type=int, default=32)
     parser.add_argument("--logging_steps", type=int, default=300)
-    parser.add_argument("--text2mol_bert_path", type=str, default="../ckpts/text_ckpts/scibert_scivocab_uncased/")
-    parser.add_argument("--text2mol_data_path", type=str, default="../assets/molcap/text2mol/")
-    parser.add_argument("--text2mol_ckpt_path", type=str, default="../ckpts/fusion_ckpts/text2mol/test_outputfinal_weights.320.pt")
+    parser.add_argument("--text2mol_bert_path", type=str, default="./ckpts/text_ckpts/scibert_scivocab_uncased/")
+    parser.add_argument("--text2mol_data_path", type=str, default="./assets/molcap/text2mol/")
+    parser.add_argument("--text2mol_ckpt_path", type=str, default="./ckpts/fusion_ckpts/text2mol/test_outputfinal_weights.320.pt")
 
 if __name__ == "__main__":
     logging.basicConfig(
@@ -84,7 +84,7 @@ if __name__ == "__main__":
     # load model and knowledge editing model
     """load the model and load the pretrained weights"""
     
-    if args.mode == "train":
+    if args.mode == "train":        
         trainer = MultimodalTrainer(
             config=training_hparams,
             train_set=train_dataset,

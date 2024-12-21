@@ -2,6 +2,7 @@ import logging
 
 import torch
 import torch.nn as nn
+import pdb
 
 LOG = logging.getLogger(__name__)
 
@@ -20,19 +21,43 @@ class IDMLP(nn.Module):
     ):
         super().__init__()
         LOG.info(f"Building IDMLP ({init}) {[indim] * (n_hidden + 2)}")
-        self.layers = nn.ModuleList(
-            [
-                LRLinear(
-                    indim,
-                    indim,
-                    rank=rank,
-                    relu=idx < n_hidden,
-                    init=init,
-                    n_modes=n_modes,
+        # self.layers = nn.ModuleList(
+        #     [
+        #         LRLinear(
+        #             indim,
+        #             indim,
+        #             rank=rank,
+        #             relu=idx < n_hidden,
+        #             init=init,
+        #             n_modes=n_modes,
+        #         )
+        #         for idx in range(n_hidden + 1)
+        #     ]
+        # )
+        self.layers = nn.ModuleList([])
+        for idx in range(n_hidden + 1):
+            if idx != n_hidden:
+                self.layers.append(
+                    LRLinear(
+                        indim,
+                        indim,
+                        rank=rank,
+                        relu=idx < n_hidden,
+                        init=init,
+                        n_modes=n_modes,
+                    )
                 )
-                for idx in range(n_hidden + 1)
-            ]
-        )
+            else:
+                self.layers.append(
+                    LRLinear(
+                        indim,
+                        outdim,
+                        rank=rank,
+                        relu=idx < n_hidden,
+                        init='pseudo_id',
+                        n_modes=n_modes,
+                    )
+                )
 
     def forward(self, x, mode=None):
         for layer in self.layers:
@@ -51,6 +76,9 @@ class LRLinear(nn.Module):
         if init == "id":
             self.u = nn.Parameter(torch.zeros(outf, mid_dim))
             self.v = nn.Parameter(torch.randn(mid_dim, inf))
+        elif init == 'pseudo_id':
+            self.u = nn.Parameter(torch.eye(outf, mid_dim) + 0.01 * torch.randn(outf, mid_dim))
+            self.v = nn.Parameter(torch.eye(mid_dim, inf))
         elif init == "xavier":
             self.u = nn.Parameter(torch.empty(outf, mid_dim))
             self.v = nn.Parameter(torch.empty(mid_dim, inf))
@@ -82,7 +110,7 @@ class LRLinear(nn.Module):
 
         pre_act = (self.u @ (self.v @ x.T)).T
         if self.bias is not None:
-            pre_act += self.bias
+            pre_act = pre_act + self.bias
 
         if mode is not None:
             if not isinstance(mode, torch.Tensor):
@@ -133,7 +161,7 @@ class MLP(nn.Module):
                 hidden_dim = indim * 2
 
             if hidden_dim % indim != 0:
-                hidden_dim += hidden_dim % indim
+                hidden_dim = hidden_dim + hidden_dim % indim
 
             if old_hidden_dim != hidden_dim:
                 LOG.info(

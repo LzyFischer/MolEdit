@@ -63,7 +63,7 @@ save: False
 verbose: True
 
 val_batch_size: 1
-accumulate_bs: 2
+accumulate_bs: 1
 val_steps: 500 # only for debug
 opt: Adam
 grad_clip: 100.

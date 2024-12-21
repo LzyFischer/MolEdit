@@ -1,4 +1,4 @@
-from easyeditor.trainer.BaseTrainer import *
+from easyeditor.trainer.BaseTrainerCap import *
 import json
 import logging
 import os
@@ -26,7 +26,7 @@ from rouge_score import rouge_scorer
 LOG = logging.getLogger(__name__)
 
 
-class MultimodalTrainer(BaseTrainer):
+class MultimodalTrainer(BaseTrainerCap):
     def __init__(self, config, train_set: Dataset, val_set: Dataset):
         super().__init__(config, train_set, val_set)
 
@@ -42,6 +42,8 @@ class MultimodalTrainer(BaseTrainer):
                 batch = next(self.edit_gen)
                 self.model.loc_ids = batch["loc"]["input_ids"]
                 self.model.loc_masks = batch["loc"]["attention_mask"]
+        from transformers import T5Tokenizer
+        self.tokenizer = T5Tokenizer.from_pretrained(self.config.cfg['network']['text']['model_name_or_path'], max_length=512)
 
     def edit_step(self, batch, training: bool):
         self.model.train(training)
@@ -53,33 +55,35 @@ class MultimodalTrainer(BaseTrainer):
                 base_logits = base_outputs.logits
             else:  
                 base_logits = base_outputs
+
             edit_outputs = self.model(batch["edit_inner"])
             if not isinstance(edit_outputs, torch.Tensor):
                 edit_logits = edit_outputs.logits
             else:
                 edit_logits = edit_outputs
-        
-        # Do the edit
 
+        
+        # editing
         start = time.time()
         edited_model, model_info = self.model.edit(batch["edit_inner"])
         edit_time = time.time() - start
 
+        # generate postedit outputs
         with torch.set_grad_enabled(training):
             post_edit_outputs = edited_model(batch["edit_inner"])
             
+            # generate postedit for target
             if not isinstance(post_edit_outputs, torch.Tensor):
                 post_edit_logits = post_edit_outputs.logits
                 post_batch_labels = batch["edit_inner"]["text"]["input_ids"]
             else:
                 post_edit_logits = post_edit_outputs
                 post_batch_labels = batch["edit_inner"]["text"]["input_ids"]
-
             l_edit = post_edit_outputs["loss"]            
-            # Collect some useful metrics
             with torch.no_grad():
                 post_edit_dict = {'nll': l_edit}
             
+            # generate postedit for locality
             post_base_outputs = edited_model(batch["loc"])
             if not isinstance(post_base_outputs, torch.Tensor):
                 post_base_logits = post_base_outputs.logits
@@ -89,55 +93,54 @@ class MultimodalTrainer(BaseTrainer):
                 kl_mask = torch.ones(post_base_logits.shape[0], post_base_logits.shape[1]).to(post_base_logits.device)
             l_loc = kl_loc_loss(base_logits.detach(), post_base_logits, mask=kl_mask)
 
+
         if self.config.alg == "SERAC_MULTI":
             l_total_edit = self.config.cedit * l_edit + self.config.cloc * l_loc
         else:
             l_total_edit = self.config.cedit * l_edit + self.config.cloc * l_loc
-        
         if training and self.config.alg != 'ft':
             safe_backward(l_total_edit, self.model.outer_parameters(), self.config.accumulate_bs, allow_unused=True)
-
+        
         # Evaluate the edit
-        scorer = rouge_scorer.RougeScorer(['rouge1', 'rouge2', 'rougeL'])
-        from transformers import T5Tokenizer
-        tokenizer = T5Tokenizer.from_pretrained(self.config.cfg['network']['text']['model_name_or_path'], max_length=512)
-        # Edit reliability
+        # scorer = rouge_scorer.RougeScorer(['rouge1', 'rouge2', 'rougeL'])
+        
+        # get ids
         edit_logits_ids = edit_logits.argmax(dim=-1)
         post_edit_ids = post_edit_logits.argmax(dim=-1)
         post_batch_ids = post_batch_labels
+        # modify ids to mask
+        edit_logits_ids[batch['edit_inner']['text']['attention_mask'] == 0] = 1
+        post_edit_ids[batch['edit_inner']['text']['attention_mask'] == 0] = 1
+        # get output
+        edit_outputs = self.tokenizer.batch_decode(edit_logits_ids, skip_special_tokens=True)
+        post_edit_outputs = self.tokenizer.batch_decode(post_edit_ids, skip_special_tokens=True)
+        gt_outputs = self.tokenizer.batch_decode(post_batch_ids, skip_special_tokens=True)
+        
+        # edit_rouges = scorer.score(post_batch_outputs, post_edit_outputs)
+        # edit_rouges = {k: v.fmeasure for k, v in edit_rouges.items()}
+        # print(f"Edit reliability: {edit_rouges}")
+        # print(f'edit_outputs: {edit_outputs} \n post_edit_outputs: {post_edit_outputs} \n post_batch_outputs: {post_batch_outputs}\n')
+        
+        # locality
+        
+        post_base_ids = post_base_logits.argmax(dim=-1)
+        post_base_ids[batch['loc']['text']['attention_mask']==0] = 1
+        post_base_outputs = self.tokenizer.batch_decode(post_base_ids, skip_special_tokens=True)
+        base_ids = base_logits.argmax(dim=-1)
+        base_ids[batch['loc']['text']['attention_mask']==0] = 1
+        base_outputs = self.tokenizer.batch_decode(base_ids, skip_special_tokens=True)
+        # loc_gt_outputs = self.tokenizer.batch_decode(batch['loc']['structure']['input_ids'], skip_special_tokens=True)
 
-        edit_logits_ids[edit_logits_ids == 37] = 1
-        edit_outputs = tokenizer.batch_decode(edit_logits_ids, skip_special_tokens=True)[0]
-        post_edit_ids[post_edit_ids == 37] = 1
-        try:
-            post_edit_outputs = tokenizer.batch_decode(post_edit_ids, skip_special_tokens=True)[0]
-        except:
-            post_edit_ids[post_edit_ids == post_edit_ids.max()] = 1
-            pdb.set_trace()
-            post_edit_outputs = tokenizer.batch_decode(post_edit_ids, skip_special_tokens=True)[0]
-        post_batch_outputs = tokenizer.batch_decode(post_batch_ids, skip_special_tokens=True)[0]
-        
-        
-        edit_rouges = scorer.score(post_batch_outputs, post_edit_outputs)
-        edit_rouges = {k: v.fmeasure for k, v in edit_rouges.items()}
-        print(f"Edit reliability: {edit_rouges}")
-        print(f'edit_outputs: {edit_outputs} \n post_edit_outputs: {post_edit_outputs} \n post_batch_outputs: {post_batch_outputs}\n')
-        # Text locality
+
+        # logging info dict
         post_base_logits_softmax_top_k = torch.topk(torch.nn.functional.softmax(post_base_logits, dim=-1), k=1, dim=-1).indices
         base_logits_softmax_top_k = torch.topk(torch.nn.functional.softmax(base_logits, dim=-1), k=1, dim=-1).indices
         
-
-
         info_dict = {}
         info_dict['loss/edit'] = l_edit.item()
         info_dict['loss/loc'] = l_loc.item()
-
         info_dict["time/edit"] = edit_time
-        info_dict['edit/rouge1'] = edit_rouges['rouge1']
-        info_dict['edit/rouge2'] = edit_rouges['rouge2']
-        info_dict['edit/rougeL'] = edit_rouges['rougeL']
         info_dict["loc/acc"] = sum(post_base_logits_softmax_top_k.view(-1) == base_logits_softmax_top_k.view(-1))/post_base_logits_softmax_top_k.view(-1).shape[0]
-        
         
         l_base = torch.tensor(0.0)
         l_total = l_total_edit + self.config.cbase * l_base
@@ -148,10 +151,19 @@ class MultimodalTrainer(BaseTrainer):
         info_dict["memory/res_max"] = torch.cuda.max_memory_reserved()
         info_dict = {**info_dict, **model_info}
 
-        return l_total, l_edit, l_loc, l_base, info_dict
+        # logging output dict
+        output_dict = {
+            "edit_output": edit_outputs,
+            "post_edit_output": post_edit_outputs,
+            "gt_output": gt_outputs,
+            "base_output": base_outputs,
+            "post_base_output": post_base_outputs,
+        }
+
+        return l_total, l_edit, l_loc, l_base, info_dict, output_dict
 
     def train_step(self, batch):
-        l_total, l_edit, l_loc, l_base, info_dict = self.edit_step(
+        l_total, l_edit, l_loc, l_base, info_dict, output_dict = self.edit_step(
             batch, training=True
         )
 
@@ -163,6 +175,7 @@ class MultimodalTrainer(BaseTrainer):
             )
             info_dict['grad'] = grad.item()
 
+            # pdb.set_trace() # Here is the step of the MEND params
             self.opt.step()
             self.opt.zero_grad()
 
@@ -173,7 +186,7 @@ class MultimodalTrainer(BaseTrainer):
                 for lr_idx, lr in enumerate(self.model.edit_lrs):
                     info_dict[f'lr/lr{lr_idx}'] = lr.item()
 
-        return info_dict
+        return info_dict, output_dict
 
     def _inline_validation_log(self, step, stats, start_time, steps):
         elapsed = (time.time() - start_time) / (step + 1)
@@ -201,8 +214,7 @@ class MultimodalTrainer(BaseTrainer):
         for val_step, batch in enumerate(self.val_loader):
             if val_step >= steps:
                 break
-            _, _, _, _, info_dict = self.edit_step(batch, training=False)
-            pdb.set_trace()
+            _, _, _, _, info_dict, output_dict = self.edit_step(batch, training=False)
             averager.add(info_dict)
 
             if (
