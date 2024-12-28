@@ -489,9 +489,20 @@ class MENDR(EditableModel):
             # outputs = outputs[:, -kwargs['labels'].shape[-1]:, :]
         elif 'momu' in self.config.model_name.lower():
             outputs = self.model(*inputs, **kwargs)
+        elif 'molfm' in self.config.model_name.lower():
+            outputs = self.model(*inputs, **kwargs)
+            # from transformers import T5Tokenizer
+            # self.tokenizer = T5Tokenizer.from_pretrained(self.config.cfg['network']['smiles']['model_name_or_path'], max_length=512)
+            # outputs_logits = outputs.logits
+            # outputs_ids = torch.argmax(outputs_logits, dim=-1)
+            # outputs_text = self.tokenizer.batch_decode(outputs_ids)
+            # compare_text = self.model.decode(*inputs, num_beams=5, 512)
         else:
             outputs = _logits(self.model(**kwargs))
         return outputs
+    
+    def decode_ids(self, mol, num_beams, max_length):
+        return self.model.decode_ids(mol, num_beams, max_length)
     
     def outer_parameters(self):
         return list(self.mend_encode.parameters()) + list(self.mend_decode.parameters()) + \
@@ -541,6 +552,8 @@ class MENDR(EditableModel):
             # outputs = outputs[:, -batch['labels'].shape[-1]:, :]
             loss = self.edit_loss_fn(self.config, outputs, batch["labels"])["nll"]  
         elif 'momu' in self.config.model_name.lower():
+            loss = self.model(batch)["loss"]
+        elif 'molfm' in self.config.model_name.lower():
             loss = self.model(batch)["loss"]
             # loss = self.edit_loss_fn(self.config, outputs, batch["text"]["input_ids"])["nll"]
         else:
@@ -619,11 +632,13 @@ class MENDR(EditableModel):
         updates = {n: lr * g for lr, (n, g) in zip(self.edit_lrs, mean_grads.items())}
 
         edited_model = self.model
+
         if not isinstance(edited_model, higher.patch._MonkeyPatchBase):
             if 'minigpt4' in self.config.model_name.lower() or 'blip' in self.config.model_name.lower():
                 edited_model = _make_functional(edited_model, in_place=True)
             else:
                 edited_model = monkeypatch(edited_model, in_place=True)
+        
 
         new_params = []
         for n, p in edited_model.named_parameters():
@@ -633,6 +648,7 @@ class MENDR(EditableModel):
                 new_params.append(p)
 
         edited_model.update_params(new_params)
+
 
         if detach_history:
             new_model = self.model_constructor()

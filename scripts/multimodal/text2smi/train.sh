@@ -1,6 +1,6 @@
 #!/bin/bash
 MODE="train"
-MODEL="momu"
+MODEL="molfm"
 DEVICE=$1
 EPOCHS=200
 SAVE_FILE=./assets/text2smi/${MODEL}-smi.txt
@@ -14,7 +14,7 @@ python open_biomed/tasks/multi_modal_task/text2smigen.py \
 --smi_save_path ${SAVE_FILE} \
 --mode ${MODE} \
 --epochs ${EPOCHS} \
---num_workers 1 \
+--num_workers 4 \
 --batch_size 8 \
 --logging_steps 300 \
 --patience 20

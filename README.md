@@ -10,9 +10,15 @@
 - 12.25: experiments done
 
 ## Note
-1. Here are three configs passing methods
+### Here are three configs passing methods
 ```python
 self.config -> from easy editing hparams
 self.config.cfg -> from openbiomed configs
 self.config.args -> from argparsing
 ```
+#### 1. self.config
+mostly for training hyper params setting, such as logging interval, and lr. Also contain device
+#### 2. self.config.cfg
+mostly for model parameter setting
+#### 3. self.config.args
+not fully utilized right now, mostly for path definition, and device

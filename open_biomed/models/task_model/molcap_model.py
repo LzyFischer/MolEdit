@@ -92,6 +92,15 @@ class GraphEnhancedMolCapModel(nn.Module):
             max_length=max_length
         )
 
+    def decode_ids(self, mol, num_beams, max_length):
+        h, encoder_attention_mask = self.encode(mol)
+        return self.generate_model.decode_ids(
+            encoder_outputs=h,
+            encoder_attention_mask=encoder_attention_mask,
+            num_beams=num_beams,
+            max_length=max_length
+        )
+
     def encode(self, mol):
         B, _ = mol["structure"]["SMILES"]["attention_mask"].shape
         device = mol["structure"]["SMILES"]["attention_mask"].device

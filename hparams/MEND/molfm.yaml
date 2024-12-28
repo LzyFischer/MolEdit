@@ -1,0 +1,82 @@
+# Model
+device: 0
+alg_name: "MEND"
+name: MolFM
+model_name: MolFM
+model_class: momu
+tokenizer_class: T5Tokenizer
+tokenizer_name: laituan245/molt5-base-smiles2caption
+inner_params: 
+- generate_model.main_model.decoder.block.8.layer.2.DenseReluDense.wi_0.weight
+- generate_model.main_model.decoder.block.8.layer.2.DenseReluDense.wi_1.weight
+- generate_model.main_model.decoder.block.8.layer.2.DenseReluDense.wo.weight
+- generate_model.main_model.decoder.block.9.layer.2.DenseReluDense.wi_0.weight
+- generate_model.main_model.decoder.block.9.layer.2.DenseReluDense.wi_1.weight
+- generate_model.main_model.decoder.block.9.layer.2.DenseReluDense.wo.weight
+
+
+# Method
+alg: MEND
+lr: 1e-5
+edit_lr: 1e-4
+lr_lr: 1e-4
+lr_scale: 1.0
+seed: 42
+cedit: 0.1
+iedit: 0.1
+cloc: 1.0
+cbase: 1.0
+dropout: 0.0
+train_base: False
+no_grad_layers: null
+one_sided: False
+n_hidden: 1
+hidden_dim: null
+init: id
+norm: True
+combine: True
+x_only: False
+delta_only: False
+act: relu
+rank: 1920
+mlp_class: IDMLP
+shared: True
+archive: 
+# ./results/models/MEND/MoMu
+
+# Train
+batch_size: 10
+model_save_pt: 200
+silent: False
+#max_epochs: 1
+max_iters: 500
+log_interval: 200
+eval_log_interval: 200
+final_eval: True
+val_interval: 200
+early_stop_patience: 20000
+early_stop_key: "loss/total_edit_val"
+eval_only: False
+half: False
+debug: False
+save: False
+verbose: True
+
+val_batch_size: 1
+accumulate_bs: 1
+val_steps: 500 # only for debug
+opt: Adam
+grad_clip: 100.
+exact_match: True
+
+# Output
+results_dir: ./results
+
+# Multimodal
+qformer_checkpoint: hugging_cache/blip2_pretrained_opt2.7b.pth
+qformer_name_or_path: bert-base-uncased
+state_dict_file: hugging_cache/eva_vit_g.pth
+
+# image
+coco_image: ../
+rephrase_image: ../

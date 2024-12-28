@@ -32,6 +32,15 @@ class MolT5(MolEncoder, TextEncoder):
             max_length=max_length,
         )
         return self.tokenizer.batch_decode(outputs, skip_special_tokens=True)
+    
+    def decode_ids(self, encoder_outputs, encoder_attention_mask, num_beams, max_length):
+        import pdb
+        try:
+            outputs = self.main_model.generate(encoder_outputs = encoder_outputs,  attention_mask = encoder_attention_mask, num_beams=num_beams,max_length=max_length,
+            )
+        except:
+            pdb.set_trace()
+        return outputs
 
     def encode_mol(self, mol):
         return self.encode(mol)

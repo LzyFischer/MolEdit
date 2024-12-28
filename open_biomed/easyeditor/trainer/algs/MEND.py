@@ -5,7 +5,6 @@ from collections import defaultdict
 import higher
 import torch
 import torch.nn as nn
-from torch.nn import MultiheadAttention
 import torch.nn.functional as F
 import transformers
 from collections import deque
@@ -19,23 +18,12 @@ from higher.patch import (
 )
 from .patch import monkeypatch as _make_functional
 
-import pdb
-import warnings
-warnings.filterwarnings("ignore")
-
 from . import local_nn
 from .editable_model import EditableModel
 from .hooks import hook_model
 from ..utils import _inner_params, _logits
-from .MEND_utils import transformed_factors_relation
 
 LOG = logging.getLogger(__name__)
-
-"""
-TODO
-1. add GNN for the delta and x networks
-2. forward have to utilize GNN (how to use GNN for forward?) how to modify use one function
-"""
 
 
 def update_counter(x, m, s, k):
@@ -45,164 +33,24 @@ def update_counter(x, m, s, k):
     return new_m, new_s
 
 
-# class GradientTransform(nn.Module):
-#     def __init__(self, x_dim: int, delta_dim: int, cfg, n_modes=None):
-#         super().__init__()
-
-#         self.x_dim = x_dim
-#         self.delta_dim = delta_dim
-#         self.cfg = cfg
-#         if cfg.combine and (cfg.one_sided or cfg.x_only or cfg.delta_only):
-#             raise ValueError("cfg.combine cannot be used with one-sided MEND variants")
-
-#         self.norm_init = False
-#         self.register_buffer("u_mean", torch.full((x_dim,), float("nan")))
-#         self.register_buffer("v_mean", torch.full((delta_dim,), float("nan")))
-#         self.register_buffer("u_std", torch.full((x_dim,), float("nan")))
-#         self.register_buffer("v_std", torch.full((delta_dim,), float("nan")))
-#         self.register_buffer("u_s", torch.full((x_dim,), float("nan")))
-#         self.register_buffer("v_s", torch.full((delta_dim,), float("nan")))
-#         self.register_buffer("k", torch.full((1,), float("nan")))
-#         MlpClass = getattr(local_nn, cfg.mlp_class)
-#         LOG.info(f"Building Gradient Transform with MLP class {MlpClass}")
-
-#         def delta_net():
-#             return MlpClass(
-#                 delta_dim,
-#                 delta_dim,
-#                 delta_dim * 2,
-#                 cfg.n_hidden,
-#                 init=cfg.init,
-#                 act=cfg.act,
-#                 rank=cfg.rank,
-#                 n_modes=n_modes,
-#             )
-
-#         def x_net():
-#             return MlpClass(
-#                 x_dim,
-#                 x_dim,
-#                 x_dim * 2,
-#                 cfg.n_hidden,
-#                 init=cfg.init,
-#                 act=cfg.act,
-#                 rank=cfg.rank,
-#                 n_modes=n_modes,
-#             )
-
-#         def combined_net():
-#             return MlpClass(
-#                 delta_dim + x_dim,
-#                 delta_dim + x_dim,
-#                 (delta_dim + x_dim) * 2,
-#                 cfg.n_hidden,
-#                 init=cfg.init,
-#                 act=cfg.act,
-#                 rank=cfg.rank,
-#                 n_modes=n_modes,
-#             )
-
-#         def ID():
-#             return lambda x, mode=None: x
-
-#         if cfg.combine:
-#             self.mlp = combined_net()
-#         elif cfg.one_sided:
-#             if x_dim > delta_dim:
-#                 self.mlp1, self.mlp2 = ID(), delta_net()
-#             else:
-#                 self.mlp1, self.mlp2 = x_net(), ID()
-#         elif cfg.x_only:
-#             self.mlp1, self.mlp2 = x_net(), ID()
-#         elif cfg.delta_only:
-#             self.mlp1, self.mlp2 = ID(), delta_net()
-#         else:
-#             self.mlp1, self.mlp2 = x_net(), delta_net()
-
-
-
-#     def forward(self, u, v, param_idx=None):
-#         u, v = u.to(torch.float32), v.to(torch.float32)
-
-#         u_ = u.view(-1, u.shape[-1])
-#         v_ = v.view(-1, v.shape[-1])
-
-#         nz_mask = (u_ != 0).any(-1) * (v_ != 0).any(
-#             -1
-#         )  # Skip batch elements with zero grad
-#         u_ = u_[nz_mask]
-#         v_ = v_[nz_mask]
-
-#         if self.training:
-#             for idx in range(u_.shape[0]):
-#                 if not self.norm_init:
-#                     self.u_mean = u_[idx].clone().detach()
-#                     self.v_mean = v_[idx].clone().detach()
-#                     self.u_s.zero_()
-#                     self.v_s.zero_()
-#                     self.k[:] = 1
-#                     self.norm_init = True
-#                 else:
-#                     self.k += 1
-#                     self.u_mean, self.u_s = update_counter(
-#                         u_[idx], self.u_mean, self.u_s, self.k
-#                     )
-#                     self.v_mean, self.v_s = update_counter(
-#                         v_[idx], self.v_mean, self.v_s, self.k
-#                     )
-
-#             if self.k < 2:
-#                 raise RuntimeError(
-#                     f"Can't perform normalization with only {self.k} samples so far"
-#                 )
-#             self.u_std = (self.u_s / (self.k - 1)) ** 0.5
-#             self.v_std = (self.v_s / (self.k - 1)) ** 0.5
-
-#         if self.cfg.norm:
-#             u_input = (u_ - self.u_mean) / (self.u_std + 1e-7)
-#             v_input = (v_ - self.v_mean) / (self.v_std + 1e-7)
-#         else:
-#             u_input = u_
-#             v_input = v_
-
-#         if self.cfg.combine:
-#             output = self.mlp(torch.cat((u_input, v_input), -1), mode=param_idx)
-#             out1, out2 = output.split([u.shape[-1], v.shape[-1]], -1)
-#             return out1, out2
-#         else:
-#             return self.mlp1(u_input, mode=param_idx), self.mlp2(
-#                 v_input, mode=param_idx
-#             )
-
-class GradientTransformEncoder(nn.Module):
-    def __init__(self, x_dim: int, delta_dim: int, cfg, n_modes=None, real_input_dim=None, real_out_dim=None):
+class GradientTransform(nn.Module):
+    def __init__(self, x_dim: int, delta_dim: int, cfg, n_modes=None):
         super().__init__()
 
         self.x_dim = x_dim
         self.delta_dim = delta_dim
         self.cfg = cfg
-        self.input_dim = real_input_dim
-        self.out_dim = real_out_dim
         if cfg.combine and (cfg.one_sided or cfg.x_only or cfg.delta_only):
-            raise ValueError("cfg.combine cannot be used with one-sided MENDR variants")
+            raise ValueError("cfg.combine cannot be used with one-sided MEND variants")
 
         self.norm_init = False
-        if self.input_dim == self.x_dim + self.delta_dim:
-            self.register_buffer("u_mean", torch.full((x_dim,), float("nan")))
-            self.register_buffer("v_mean", torch.full((delta_dim,), float("nan")))
-            self.register_buffer("u_std", torch.full((x_dim,), float("nan")))
-            self.register_buffer("v_std", torch.full((delta_dim,), float("nan")))
-            self.register_buffer("u_s", torch.full((x_dim,), float("nan")))
-            self.register_buffer("v_s", torch.full((delta_dim,), float("nan")))
-            self.register_buffer("k", torch.full((1,), float("nan")))
-        else:
-            self.register_buffer("u_mean", torch.full((real_input_dim // 2,), float("nan")))
-            self.register_buffer("v_mean", torch.full((real_input_dim // 2,), float("nan")))
-            self.register_buffer("u_std", torch.full((real_input_dim // 2,), float("nan")))
-            self.register_buffer("v_std", torch.full((real_input_dim // 2,), float("nan")))
-            self.register_buffer("u_s", torch.full((real_input_dim // 2,), float("nan")))
-            self.register_buffer("v_s", torch.full((real_input_dim // 2,), float("nan")))
-            self.register_buffer("k", torch.full((1,), float("nan")))
+        self.register_buffer("u_mean", torch.full((x_dim,), float("nan")))
+        self.register_buffer("v_mean", torch.full((delta_dim,), float("nan")))
+        self.register_buffer("u_std", torch.full((x_dim,), float("nan")))
+        self.register_buffer("v_std", torch.full((delta_dim,), float("nan")))
+        self.register_buffer("u_s", torch.full((x_dim,), float("nan")))
+        self.register_buffer("v_s", torch.full((delta_dim,), float("nan")))
+        self.register_buffer("k", torch.full((1,), float("nan")))
 
         MlpClass = getattr(local_nn, cfg.mlp_class)
         LOG.info(f"Building Gradient Transform with MLP class {MlpClass}")
@@ -233,8 +81,8 @@ class GradientTransformEncoder(nn.Module):
 
         def combined_net():
             return MlpClass(
-                real_input_dim if real_input_dim is not None else self.input_dim,
-                real_out_dim,
+                delta_dim + x_dim,
+                delta_dim + x_dim,
                 (delta_dim + x_dim) * 2,
                 cfg.n_hidden,
                 init=cfg.init,
@@ -245,6 +93,7 @@ class GradientTransformEncoder(nn.Module):
 
         def ID():
             return lambda x, mode=None: x
+
         if cfg.combine:
             self.mlp = combined_net()
         elif cfg.one_sided:
@@ -258,8 +107,6 @@ class GradientTransformEncoder(nn.Module):
             self.mlp1, self.mlp2 = ID(), delta_net()
         else:
             self.mlp1, self.mlp2 = x_net(), delta_net()
-
-
 
     def forward(self, u, v, param_idx=None):
         u, v = u.to(torch.float32), v.to(torch.float32)
@@ -276,14 +123,14 @@ class GradientTransformEncoder(nn.Module):
         if self.training:
             for idx in range(u_.shape[0]):
                 if not self.norm_init:
-                    self.u_mean = u_[idx]
-                    self.v_mean = v_[idx]
+                    self.u_mean = u_[idx].clone().detach()
+                    self.v_mean = v_[idx].clone().detach()
                     self.u_s.zero_()
                     self.v_s.zero_()
                     self.k[:] = 1
                     self.norm_init = True
                 else:
-                    self.k = self.k + 1
+                    self.k += 1
                     self.u_mean, self.u_s = update_counter(
                         u_[idx], self.u_mean, self.u_s, self.k
                     )
@@ -307,164 +154,7 @@ class GradientTransformEncoder(nn.Module):
 
         if self.cfg.combine:
             output = self.mlp(torch.cat((u_input, v_input), -1), mode=param_idx)
-            if self.out_dim == self.input_dim:
-                out1, out2 = output.split([self.x_dim, self.delta_dim], -1)
-            else:
-                if u.shape[-1] != v.shape[-1]:
-                    out1, out2 = output.split([self.out_dim // 2, self.out_dim // 2], -1)
-                else:
-                    out1, out2 = output.split([self.x_dim, self.delta_dim], -1)    
-
-            return out1, out2
-        else:
-            return self.mlp1(u_input, mode=param_idx), self.mlp2(
-                v_input, mode=param_idx
-            )
-
-
-class GradientTransformDecoder(nn.Module):
-    def __init__(self, x_dim: int, delta_dim: int, cfg, n_modes=None, real_input_dim=None, real_out_dim=None):
-        super().__init__()
-
-        self.x_dim = x_dim
-        self.delta_dim = delta_dim
-        self.cfg = cfg
-        self.input_dim = real_input_dim
-        self.out_dim = real_out_dim
-        if cfg.combine and (cfg.one_sided or cfg.x_only or cfg.delta_only):
-            raise ValueError("cfg.combine cannot be used with one-sided MENDR variants")
-
-        self.norm_init = False
-        if self.input_dim == self.x_dim + self.delta_dim:
-            self.register_buffer("u_mean", torch.full((x_dim,), float("nan")))
-            self.register_buffer("v_mean", torch.full((delta_dim,), float("nan")))
-            self.register_buffer("u_std", torch.full((x_dim,), float("nan")))
-            self.register_buffer("v_std", torch.full((delta_dim,), float("nan")))
-            self.register_buffer("u_s", torch.full((x_dim,), float("nan")))
-            self.register_buffer("v_s", torch.full((delta_dim,), float("nan")))
-            self.register_buffer("k", torch.full((1,), float("nan")))
-        else:
-            self.register_buffer("u_mean", torch.full((real_input_dim // 2,), float("nan")))
-            self.register_buffer("v_mean", torch.full((real_input_dim // 2,), float("nan")))
-            self.register_buffer("u_std", torch.full((real_input_dim // 2,), float("nan")))
-            self.register_buffer("v_std", torch.full((real_input_dim // 2,), float("nan")))
-            self.register_buffer("u_s", torch.full((real_input_dim // 2,), float("nan")))
-            self.register_buffer("v_s", torch.full((real_input_dim // 2,), float("nan")))
-            self.register_buffer("k", torch.full((1,), float("nan")))
-
-        MlpClass = getattr(local_nn, cfg.mlp_class)
-        LOG.info(f"Building Gradient Transform with MLP class {MlpClass}")
-
-        def delta_net():
-            return MlpClass(
-                delta_dim,
-                delta_dim,
-                delta_dim * 2,
-                cfg.n_hidden,
-                init=cfg.init,
-                act=cfg.act,
-                rank=cfg.rank,
-                n_modes=n_modes,
-            )
-
-        def x_net():
-            return MlpClass(
-                x_dim,
-                x_dim,
-                x_dim * 2,
-                cfg.n_hidden,
-                init=cfg.init,
-                act=cfg.act,
-                rank=cfg.rank,
-                n_modes=n_modes,
-            )
-
-        def combined_net():
-            return MlpClass(
-                real_input_dim if real_input_dim is not None else self.input_dim,
-                real_out_dim,
-                (delta_dim + x_dim) * 2,
-                cfg.n_hidden,
-                init=cfg.init,
-                act=cfg.act,
-                rank=cfg.rank,
-                n_modes=n_modes,
-            )
-
-        def ID():
-            return lambda x, mode=None: x
-        if cfg.combine:
-            self.mlp = combined_net()
-        elif cfg.one_sided:
-            if x_dim > delta_dim:
-                self.mlp1, self.mlp2 = ID(), delta_net()
-            else:
-                self.mlp1, self.mlp2 = x_net(), ID()
-        elif cfg.x_only:
-            self.mlp1, self.mlp2 = x_net(), ID()
-        elif cfg.delta_only:
-            self.mlp1, self.mlp2 = ID(), delta_net()
-        else:
-            self.mlp1, self.mlp2 = x_net(), delta_net()
-
-
-
-    def forward(self, u, v, param_idx=None):
-        u, v = u.to(torch.float32), v.to(torch.float32)
-
-        u_ = u.view(-1, u.shape[-1])
-        v_ = v.view(-1, v.shape[-1])
-
-        nz_mask = (u_ != 0).any(-1) * (v_ != 0).any(
-            -1
-        )  # Skip batch elements with zero grad
-        u_ = u_[nz_mask]
-        v_ = v_[nz_mask]
-        
-        if self.training:
-            k = 0
-            u_mean = 0
-            v_mean = 0
-            u_s = 0
-            v_s = 0
-            for idx in range(u_.shape[0]):
-                k = k + 1
-                u_mean, u_s = update_counter(
-                    u_[idx], u_mean, u_s, k
-                )
-                v_mean, v_s = update_counter(
-                    v_[idx], v_mean, v_s, k
-                )
-            u_std = (u_s / (k - 1)) ** 0.5
-            v_std = (v_s / (k - 1)) ** 0.5
-                
-
-            if self.k < 2:
-                raise RuntimeError(
-                    f"Can't perform normalization with only {self.k} samples so far"
-                )
-            self.u_std = (self.u_s / (self.k - 1)) ** 0.5
-            self.v_std = (self.v_s / (self.k - 1)) ** 0.5
-
-
-
-        if self.cfg.norm:
-            u_input = (u_ - u_mean) / (u_std + 1e-7)
-            v_input = (v_ - v_mean) / (v_std + 1e-7)
-        else:
-            u_input = u_
-            v_input = v_
-
-        if self.cfg.combine:
-            output = self.mlp(torch.cat((u_input, v_input), -1), mode=param_idx)
-            if self.out_dim == self.input_dim:
-                out1, out2 = output.split([self.x_dim, self.delta_dim], -1)
-            else:
-                if u.shape[-1] != v.shape[-1]:
-                    out1, out2 = output.split([self.out_dim // 2, self.out_dim // 2], -1)
-                else:
-                    out1, out2 = output.split([self.x_dim, self.delta_dim], -1)    
-
+            out1, out2 = output.split([u.shape[-1], v.shape[-1]], -1)
             return out1, out2
         else:
             return self.mlp1(u_input, mode=param_idx), self.mlp2(
@@ -481,8 +171,7 @@ class MEND(EditableModel):
             else (p.shape[1], p.shape[0])
         )
 
-    def __init__(self, model, config, model_constructor, mend=None, edit_lrs=None, mend_encode=None, mend_decode=None,
-    transformers_x=None, transformers_delta=None):
+    def __init__(self, model, config, model_constructor, mend=None, edit_lrs=None):
         super().__init__(model, config, model_constructor)
 
         if not str(self.config.device).startswith('cuda'):
@@ -493,9 +182,11 @@ class MEND(EditableModel):
                 torch.tensor([config.edit_lr] * len(self.config.inner_params))
             )
         self.edit_lrs = edit_lrs
+
         if not hasattr(self.model, "handles"):
             hook_model(self.model, self.config.inner_params)
             LOG.info(f"Hooked {len(self.model.handles)//2} modules")
+
         if config.shared:
             shape_dict = defaultdict(list)
             for n, p in _inner_params(
@@ -503,55 +194,13 @@ class MEND(EditableModel):
             ):
                 shape_dict[self.get_shape(p)].append(n)
             self.shape_dict = shape_dict
-        # if mend is None:
-        #     if not config.shared:
 
-        #         self.mend = nn.ModuleDict(
-        #             {
-        #                 n.replace(".", "#"): GradientTransform(
-        #                     *self.get_shape(p), config, real_input_dim=10, real_out_dim=10
-        #                 )
-        #                 for (n, p) in _inner_params(
-        #                     model.named_parameters(), self.config.inner_params
-        #                 )
-        #             }
-        #         )
-        #     else:
-        #         self.mend = nn.ModuleDict(
-        #             {
-        #                 str(tuple(s)): GradientTransform(
-        #                     *s, config, len(shape_dict[s]), real_input_dim=10, real_out_dim=10
-        #                 )
-        #                 for s in shape_dict.keys()
-        #             }
-        #         )
-        #     if self.config.model_parallel:
-        #         self.mend.to(deque(self.model.parameters(), maxlen=1)[0].device)
-        #     else:
-        #         self.mend.to(self.config.device)
-        # else:
-        #     self.mend = mend
-
-        # reinitialize the mend
-        self.mend = mend
-        if mend_encode is None or mend_decode is None:
-            self.transformers_x = MultiheadAttention(768,num_heads=1)
-            self.transformers_delta = MultiheadAttention(768,num_heads=1)
+        if mend is None:
             if not config.shared:
-                self.mend_encode = nn.ModuleDict(
+                self.mend = nn.ModuleDict(
                     {
-                        n.replace(".", "#"): GradientTransformEncoder(
-                            *self.get_shape(p), config, real_input_dim=self.get_shape(p)[0] + self.get_shape(p)[1], real_out_dim=(768 + 768)
-                        )
-                        for (n, p) in _inner_params(
-                            model.named_parameters(), self.config.inner_params
-                        )
-                    }
-                )
-                self.mend_decode = nn.ModuleDict(
-                    {
-                        n.replace(".", "#"): GradientTransformDecoder(
-                            *self.get_shape(p), config, real_input_dim=(768 + 768),real_out_dim=self.get_shape(p)[0] + self.get_shape(p)[1]
+                        n.replace(".", "#"): GradientTransform(
+                            *self.get_shape(p), config
                         )
                         for (n, p) in _inner_params(
                             model.named_parameters(), self.config.inner_params
@@ -559,38 +208,20 @@ class MEND(EditableModel):
                     }
                 )
             else:
-                self.mend_encode = nn.ModuleDict(
+                self.mend = nn.ModuleDict(
                     {
-                        str(tuple(s)): GradientTransformEncoder(
-                            *s, config, len(shape_dict[s]), real_input_dim=s[0] +s[1], real_out_dim=768 + 768
-                        )
-                        for s in shape_dict.keys()
-                    }
-                )
-                self.mend_decode = nn.ModuleDict(
-                    {
-                        str(tuple(s)): GradientTransformDecoder(
-                            *s, config, len(shape_dict[s]), real_input_dim=768 + 768, real_out_dim=s[0] + s[1]
+                        str(tuple(s)): GradientTransform(
+                            *s, config, len(shape_dict[s])
                         )
                         for s in shape_dict.keys()
                     }
                 )
             if self.config.model_parallel:
-                self.mend_encode.to(deque(self.model.parameters(), maxlen=1)[0].device)
-                self.mend_decode.to(deque(self.model.parameters(), maxlen=1)[0].device)
-                self.transformers_x.to(deque(self.model.parameters(), maxlen=1)[0].device)
-                self.transformers_delta.to(deque(self.model.parameters(), maxlen=1)[0].device)
+                self.mend.to(deque(self.model.parameters(), maxlen=1)[0].device)
             else:
-                self.mend_encode.to(self.config.device)
-                self.mend_decode.to(self.config.device)
-                self.transformers_x.to(self.config.device)
-                self.transformers_delta.to(self.config.device)
+                self.mend.to(self.config.device)
         else:
-            self.mend_encode = mend_encode
-            self.mend_decode = mend_decode
-            self.transformers_x = transformers_x
-            self.transformers_delta = transformers_delta
-
+            self.mend = mend
 
     def state_dict(self, destination=None, prefix="", keep_vars=False):
         state_dict = super().state_dict(
@@ -647,13 +278,23 @@ class MEND(EditableModel):
             # outputs = outputs[:, -kwargs['labels'].shape[-1]:, :]
         elif 'momu' in self.config.model_name.lower():
             outputs = self.model(*inputs, **kwargs)
+        elif 'molfm' in self.config.model_name.lower():
+            outputs = self.model(*inputs, **kwargs)
+            # from transformers import T5Tokenizer
+            # self.tokenizer = T5Tokenizer.from_pretrained(self.config.cfg['network']['smiles']['model_name_or_path'], max_length=512)
+            # outputs_logits = outputs.logits
+            # outputs_ids = torch.argmax(outputs_logits, dim=-1)
+            # outputs_text = self.tokenizer.batch_decode(outputs_ids)
+            # compare_text = self.model.decode(*inputs, num_beams=5, 512)
         else:
             outputs = _logits(self.model(**kwargs))
         return outputs
+
+    def decode_ids(self, mol, num_beams, max_length):
+        return self.model.decode_ids(mol, num_beams, max_length)
     
     def outer_parameters(self):
-        return list(self.mend_encode.parameters()) + list(self.mend_decode.parameters()) + \
-        list(self.transformers_x.parameters()) + list(self.transformers_delta.parameters()) + [self.edit_lrs]
+        return list(self.mend.parameters()) + [self.edit_lrs]
 
     def edit(self, batch, condition=None, detach_history=False, return_factors=False, **kwargs):
         if 'minigpt4' in self.config.model_name.lower() or 'blip' in self.config.model_name.lower():
@@ -700,6 +341,8 @@ class MEND(EditableModel):
             loss = self.edit_loss_fn(self.config, outputs, batch["labels"])["nll"]  
         elif 'momu' in self.config.model_name.lower():
             loss = self.model(batch)["loss"]
+        elif 'molfm' in self.config.model_name.lower():
+            loss = self.model(batch)["loss"]
             # loss = self.edit_loss_fn(self.config, outputs, batch["text"]["input_ids"])["nll"]
         else:
             outputs = _logits(self.model(**batch))
@@ -709,40 +352,30 @@ class MEND(EditableModel):
         pset = set(self.config.inner_params)
         for p in pset:
             assert p in names, f"inner param {p} not in model"
-        
+
         loss.backward()
 
-        # if self.config.shared:
-        #     param_idx = (
-        #         lambda n, p: self.shape_dict[self.get_shape(p)].index(n)
-        #         if self.config.shared
-        #         else None
-        #     )  # noqa: E731
-
-
-        #     transformed_factors = {
-        #         n: self.mend_encode[str(tuple(self.get_shape(p)))](
-        #             p.__x__, p.__delta__, param_idx(n, p)
-        #         )
-        #         for n, p in _inner_params(
-        #             self.model.named_parameters(), self.config.inner_params
-        #         )
-        #     }
-        # else:
-        #     transformed_factors = {
-        #         n: self.mend[n.replace(".", "#")](p.__x__, p.__delta__)
-        #         for n, p in _inner_params(
-        #             self.model.named_parameters(), self.config.inner_params
-        #         )
-        #     }
-        inner_params = _inner_params(
-            self.model.named_parameters(), self.config.inner_params
-        )
-        transformed_factors = transformed_factors_relation(
-            self.mend_encode, self.mend_decode, inner_params, self.get_shape, self.shape_dict, self.config.shared, 
-            self.transformers_x, self.transformers_delta
-        )
-        
+        if self.config.shared:
+            param_idx = (
+                lambda n, p: self.shape_dict[self.get_shape(p)].index(n)
+                if self.config.shared
+                else None
+            )  # noqa: E731
+            transformed_factors = {
+                n: self.mend[str(tuple(self.get_shape(p)))](
+                    p.__x__, p.__delta__, param_idx(n, p)
+                )
+                for n, p in _inner_params(
+                    self.model.named_parameters(), self.config.inner_params
+                )
+            }
+        else:
+            transformed_factors = {
+                n: self.mend[n.replace(".", "#")](p.__x__, p.__delta__)
+                for n, p in _inner_params(
+                    self.model.named_parameters(), self.config.inner_params
+                )
+            }
 
         # Should be bi,bj->ji for nn.Linear, but GPT2 uses Conv1d instead...
         if isinstance(self.model, transformers.GPT2LMHeadModel):
@@ -761,7 +394,7 @@ class MEND(EditableModel):
         for n, p in _inner_params(
             self.model.named_parameters(), self.config.inner_params
         ):
-            info_dict[f"grad/true_mag{idx}"] = p.grad.norm(2).item() 
+            info_dict[f"grad/true_mag{idx}"] = p.grad.norm(2).item()
             info_dict[f"grad/pseudo_mag{idx}"] = mean_grads[n].norm(2).item()
             info_dict[f"grad/true_std{idx}"] = p.grad.std().item()
             info_dict[f"grad/pseudo_std{idx}"] = mean_grads[n].std().item()
@@ -804,10 +437,6 @@ class MEND(EditableModel):
                 self.model_constructor,
                 self.mend,
                 edit_lrs=self.edit_lrs,
-                mend_encode=self.mend_encode,
-                mend_decode=self.mend_decode,
-                transformers_x=self.transformers_x,
-                transformers_delta=self.transformers_delta
             ),
             info_dict,
         )
@@ -834,7 +463,9 @@ if __name__ == "__main__":
     config = config.__dict__
 
     mend = MEND(model, config, lambda: copy.deepcopy(model)).cuda()
+    import pdb
 
+    pdb.set_trace()
     mend.load_state_dict(torch.load("test_state.pt"))
     x = torch.arange(20).view(1, 20).cuda() + 1000
     orig_logits = mend(x)

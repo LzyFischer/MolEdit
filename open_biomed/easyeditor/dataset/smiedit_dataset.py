@@ -95,7 +95,8 @@ class CheBI_20_SmiEdit(Dataset, ABC):
             self.annotation = self.annotation[:size]  
         featurizer = MolMultiModalFeaturizerEdit(self.config)
         for i, record in enumerate(tqdm(self.annotation)):
-
+            if not valid_smiles(record['corrupted_SMILES']) or not valid_smiles(record['locality']['SMILES']):
+                continue
             mol = featurizer(record['SMILES'], skip=['text'])
 
             description = ''.join(record['description'].keys())
@@ -106,7 +107,7 @@ class CheBI_20_SmiEdit(Dataset, ABC):
             loc_mol = featurizer(record['locality']['SMILES'], skip=['text'])
             des_loc = ''.join(record['locality']['description'].keys())
             loc_text = featurizer(des_loc, skip=['structure'])
-
+            
             des_rpr = ''.join([list(expertise.keys())[0] for expertise in record['rephrased_description']])
             rpr_text = featurizer(des_rpr, skip=['structure'])
 
@@ -163,6 +164,7 @@ class CheBI_20_SmiEdit(Dataset, ABC):
 
             data.append(item)
         self._data = data
+        print(f"Loaded data size: {len(self._data)}")
 
     def __getitem__(self, index):
         return self._data[index]

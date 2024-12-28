@@ -31,9 +31,15 @@ from utils import AverageMeter, ToDevice, MolCollator
 
 import pdb
 
+from easyeditor.trainer.training_hparams import MENDRMultimodalTrainingHparams
+from easyeditor.trainer.training_hparams import MENDMultimodalTrainingHparams
+from easyeditor.trainer.training_hparams import SERACMultimodalTrainingHparams
 
-
-
+EDIT_HPARAMS_DICT = {
+    'MEND': MENDMultimodalTrainingHparams,
+    'MENDR': MENDRMultimodalTrainingHparams,
+    'SERAC': SERACMultimodalTrainingHparams
+}
 
 def add_arguments(parser):
     parser.add_argument("--device", type=str, default="cuda:0")
@@ -77,10 +83,11 @@ if __name__ == "__main__":
 
     # load dataset
     """Here we load dataset from knowledge editing task, only train and test datasets are used"""
-    from easyeditor.trainer.training_hparams import MENDMultimodalTrainingHparams
-    training_hparams = MENDMultimodalTrainingHparams.from_hparams(config['edit_config_path'], config, args)
-    train_dataset = SUPPORTED_CAPEDIT_DATASET[args.dataset](args.dataset_path, 100, training_hparams)
-    eval_dataset = SUPPORTED_CAPEDIT_DATASET[args.dataset](args.dataset_path, 100, training_hparams)
+    edit_model_name = config['edit_config_path'].split('/')[1]
+
+    training_hparams = EDIT_HPARAMS_DICT[edit_model_name].from_hparams(config['edit_config_path'], config, args)
+    train_dataset = SUPPORTED_CAPEDIT_DATASET[args.dataset](os.path.join(args.dataset_path, 'train.json'), None, training_hparams)
+    eval_dataset = SUPPORTED_CAPEDIT_DATASET[args.dataset](os.path.join(args.dataset_path, 'test.json'), None, training_hparams)
     # load model and knowledge editing model
     """load the model and load the pretrained weights"""
     

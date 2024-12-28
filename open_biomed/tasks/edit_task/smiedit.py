@@ -80,8 +80,8 @@ if __name__ == "__main__":
     edit_model_name = config['edit_config_path'].split('/')[1]
 
     training_hparams = EDIT_HPARAMS_DICT[edit_model_name].from_hparams(config['edit_config_path'], config, args)
-    train_dataset = SUPPORTED_SMIEDIT_DATASET[args.dataset](args.dataset_path, 100, training_hparams)
-    eval_dataset = SUPPORTED_SMIEDIT_DATASET[args.dataset](args.dataset_path, 100, training_hparams)
+    train_dataset = SUPPORTED_SMIEDIT_DATASET[args.dataset](args.dataset_path.replace('.json', '_train.json'), None, training_hparams)
+    eval_dataset = SUPPORTED_SMIEDIT_DATASET[args.dataset](args.dataset_path.replace('.json', '_test.json'), None, training_hparams)
     # load model and knowledge editing model
     """load the model and load the pretrained weights"""
     

@@ -1,6 +1,6 @@
 #!/bin/bash
 MODE="test"
-MODEL="momu"
+MODEL="molfm"
 DEVICE=$1
 EPOCHS=200
 SAVE_FILE=./assets/text2smi/${MODEL}-smi.txt
@@ -10,7 +10,7 @@ python open_biomed/tasks/multi_modal_task/text2smigen.py \
 --config_path ./configs/text2smi/${MODEL}-molt5.json \
 --dataset chebi-20 \
 --dataset_path ./datasets/molcap/chebi-20 \
---output_path ./ckpts/finetune_ckpts/text2smi/ \
+--output_path ./ckpts/finetune_ckpts/text2smi \
 --smi_save_path ${SAVE_FILE} \
 --mode ${MODE} \
 --epochs ${EPOCHS} \

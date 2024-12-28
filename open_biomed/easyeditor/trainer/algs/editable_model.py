@@ -41,6 +41,8 @@ class EditableModel(nn.Module):
         raise NotImplementedError
 
     def forward(self, *inputs, **kwargs):
+        if 'momu' in self.config.model_name.lower() or 'molfm' in self.config.model_name.lower():
+            return self.model(*inputs, **kwargs)
         return _logits(self.model(*inputs, **kwargs))
 
     def outer_parameters(self):

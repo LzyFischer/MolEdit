@@ -50,6 +50,15 @@ class Text2SMILESModel(nn.Module):
             num_beams=num_beams,
             max_length=max_length
         )
+    
+    def decode_ids(self, mol, num_beams, max_length):
+        h, encoder_attention_mask = self._encode_text(mol)
+        return self.generate_model.decode_ids(
+            encoder_outputs=h,
+            encoder_attention_mask=encoder_attention_mask,
+            num_beams=num_beams,
+            max_length=max_length
+        )
 
     def _encode_text(self, mol):
         if self.text_encoder is not None:

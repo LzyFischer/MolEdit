@@ -1,6 +1,6 @@
 #!/bin/bash
 MODE="train"
-MODEL="momu"
+MODEL="molfm"
 DEVICE=$1
 EPOCHS=100
 

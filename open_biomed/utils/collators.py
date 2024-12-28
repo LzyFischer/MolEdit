@@ -23,6 +23,8 @@ def ToDevice(obj, device):
         for i in range(len(obj)):
             obj[i] = ToDevice(obj[i], device)
         return obj
+    elif isinstance(obj, str):
+        return obj
     else:
         return obj.to(device)
 
@@ -49,6 +51,8 @@ class BaseCollator(ABC):
             return result
         elif isinstance(data[0], int):
             return torch.tensor(data).view((-1, 1))
+        elif isinstance(data[0], str):
+            return data
 
     def _collate_multiple(self, data, config):
         cor = []
@@ -83,6 +87,8 @@ class MolCollator(BaseCollator):
             batch = {}
             for modality in self.config["modality"]:
                 batch[modality] = self._collate_single([mol[modality] for mol in mols], self.config["featurizer"][modality])
+            if "CID" in mols[0]:
+                batch['CID'] = self._collate_single([mol["CID"] for mol in mols], None)
         else:
             batch = self._collate_single(mols, self.config["featurizer"]["structure"])
         return batch

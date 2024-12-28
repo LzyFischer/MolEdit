@@ -1,11 +1,11 @@
 # Model
 device: 0
 alg_name: "MEND"
-name: hugging_cache/opt-2.7b
+name: MoMu
 model_name: MoMu
 model_class: momu
-tokenizer_class: GPT2Tokenizer
-tokenizer_name: hugging_cache/opt-2.7b
+tokenizer_class: T5Tokenizer
+tokenizer_name: laituan245/molt5-base-smiles2caption
 inner_params:
 - generate_model.main_model.decoder.block.8.layer.2.DenseReluDense.wi_0.weight
 - generate_model.main_model.decoder.block.8.layer.2.DenseReluDense.wi_1.weight
