@@ -109,6 +109,9 @@ class MENDRMultimodalTrainingHparams(HyperParams):
         config['args'] = args
         config['cfg'] = cfg
 
+        # replace
+        config['device'] = int(config['args'].device.split(":")[-1])
+
         return cls(**config)
     
 

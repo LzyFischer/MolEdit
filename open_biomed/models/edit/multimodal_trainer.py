@@ -45,7 +45,7 @@ class MultimodalTrainer(BaseTrainerCap):
         from transformers import T5Tokenizer
         self.tokenizer = T5Tokenizer.from_pretrained(self.config.cfg['network']['text']['model_name_or_path'], max_length=512)
 
-    def edit_step(self, batch, training: bool):
+    def edit_step(self, batch, training: bool, log_output: bool = False):
         self.model.train(training)
         self.original_model.train(training)
 
@@ -56,11 +56,10 @@ class MultimodalTrainer(BaseTrainerCap):
             else:  
                 base_logits = base_outputs
 
-            edit_outputs = self.model(batch["edit_inner"])
-            if not isinstance(edit_outputs, torch.Tensor):
-                edit_logits = edit_outputs.logits
-            else:
-                edit_logits = edit_outputs
+            if log_output == True:
+                edit_outputs = self.model(batch["edit_inner"])
+                # edit ids
+                base_ids = self.model.decode_ids(batch["loc"], num_beams=1, max_length=512)
 
         
         # editing
@@ -71,26 +70,14 @@ class MultimodalTrainer(BaseTrainerCap):
         # generate postedit outputs
         with torch.set_grad_enabled(training):
             post_edit_outputs = edited_model(batch["edit_inner"])
-            
-            # generate postedit for target
-            if not isinstance(post_edit_outputs, torch.Tensor):
-                post_edit_logits = post_edit_outputs.logits
-                post_batch_labels = batch["edit_inner"]["text"]["input_ids"]
-            else:
-                post_edit_logits = post_edit_outputs
-                post_batch_labels = batch["edit_inner"]["text"]["input_ids"]
+            post_edit_logits = post_edit_outputs.logits
+
             l_edit = post_edit_outputs["loss"]            
-            with torch.no_grad():
-                post_edit_dict = {'nll': l_edit}
             
             # generate postedit for locality
             post_base_outputs = edited_model(batch["loc"])
-            if not isinstance(post_base_outputs, torch.Tensor):
-                post_base_logits = post_base_outputs.logits
-                kl_mask = torch.ones(post_base_logits.shape[0], post_base_logits.shape[1]).to(post_base_logits.device)
-            else:
-                post_base_logits = post_base_outputs
-                kl_mask = torch.ones(post_base_logits.shape[0], post_base_logits.shape[1]).to(post_base_logits.device)
+            post_base_logits = post_base_outputs.logits
+            kl_mask = torch.ones(post_base_logits.shape[0], post_base_logits.shape[1]).to(post_base_logits.device)
             l_loc = kl_loc_loss(base_logits.detach(), post_base_logits, mask=kl_mask)
 
 
@@ -100,37 +87,17 @@ class MultimodalTrainer(BaseTrainerCap):
             l_total_edit = self.config.cedit * l_edit + self.config.cloc * l_loc
         if training and self.config.alg != 'ft':
             safe_backward(l_total_edit, self.model.outer_parameters(), self.config.accumulate_bs, allow_unused=True)
-        
-        # Evaluate the edit
-        # scorer = rouge_scorer.RougeScorer(['rouge1', 'rouge2', 'rougeL'])
-        
-        # get ids
-        edit_logits_ids = edit_logits.argmax(dim=-1)
-        post_edit_ids = post_edit_logits.argmax(dim=-1)
-        post_batch_ids = post_batch_labels
-        # modify ids to mask
-        edit_logits_ids[batch['edit_inner']['text']['attention_mask'] == 0] = 1
-        post_edit_ids[batch['edit_inner']['text']['attention_mask'] == 0] = 1
-        # get output
-        edit_outputs = self.tokenizer.batch_decode(edit_logits_ids, skip_special_tokens=True)
-        post_edit_outputs = self.tokenizer.batch_decode(post_edit_ids, skip_special_tokens=True)
-        gt_outputs = self.tokenizer.batch_decode(post_batch_ids, skip_special_tokens=True)
-        
-        # edit_rouges = scorer.score(post_batch_outputs, post_edit_outputs)
-        # edit_rouges = {k: v.fmeasure for k, v in edit_rouges.items()}
-        # print(f"Edit reliability: {edit_rouges}")
-        # print(f'edit_outputs: {edit_outputs} \n post_edit_outputs: {post_edit_outputs} \n post_batch_outputs: {post_batch_outputs}\n')
-        
-        # locality
-        
-        post_base_ids = post_base_logits.argmax(dim=-1)
-        post_base_ids[batch['loc']['text']['attention_mask']==0] = 1
-        post_base_outputs = self.tokenizer.batch_decode(post_base_ids, skip_special_tokens=True)
-        base_ids = base_logits.argmax(dim=-1)
-        base_ids[batch['loc']['text']['attention_mask']==0] = 1
-        base_outputs = self.tokenizer.batch_decode(base_ids, skip_special_tokens=True)
-        # loc_gt_outputs = self.tokenizer.batch_decode(batch['loc']['structure']['input_ids'], skip_special_tokens=True)
 
+        if log_output is True:
+            post_batch_ids = batch["edit_inner"]["text"]["input_ids"]
+            # edit_ids = self.model.decode_ids(batch["edit_inner"], num_beams=5, max_length=512)
+            post_edit_ids = edited_model.decode_ids(batch["edit_inner"], num_beams=1, max_length=512)
+            post_base_ids = edited_model.decode_ids(batch["loc"], num_beams=1, max_length=512)
+            post_edit_outputs = self.tokenizer.batch_decode(post_edit_ids, num_beams=1, skip_special_tokens=True)
+            gt_outputs = self.tokenizer.batch_decode(post_batch_ids, num_beams=1, skip_special_tokens=True)
+            post_base_outputs = self.tokenizer.batch_decode(post_base_ids, num_beams=1, skip_special_tokens=True)
+            base_outputs = self.tokenizer.batch_decode(base_ids, num_beams=1, skip_special_tokens=True)
+        
 
         # logging info dict
         post_base_logits_softmax_top_k = torch.topk(torch.nn.functional.softmax(post_base_logits, dim=-1), k=1, dim=-1).indices
@@ -152,19 +119,22 @@ class MultimodalTrainer(BaseTrainerCap):
         info_dict = {**info_dict, **model_info}
 
         # logging output dict
-        output_dict = {
-            "edit_output": edit_outputs,
-            "post_edit_output": post_edit_outputs,
-            "gt_output": gt_outputs,
-            "base_output": base_outputs,
-            "post_base_output": post_base_outputs,
-        }
+        output_dict = {}
+        if log_output == True:
+            output_dict = {
+                # "edit_output": edit_outputs,
+                "post_edit_output": post_edit_outputs,
+                "gt_output": gt_outputs,
+                "base_output": base_outputs,
+                "post_base_output": post_base_outputs,
+                # "rpr_output": rpr_outputs,
+            }
 
         return l_total, l_edit, l_loc, l_base, info_dict, output_dict
 
-    def train_step(self, batch):
+    def train_step(self, batch, log_output: bool = False):
         l_total, l_edit, l_loc, l_base, info_dict, output_dict = self.edit_step(
-            batch, training=True
+            batch, training=True, log_output=log_output
         )
 
         if self.global_iter > 0 and self.global_iter % self.config.accumulate_bs == 0:
@@ -210,12 +180,14 @@ class MultimodalTrainer(BaseTrainerCap):
         averager = RunningStatAverager("val")
 
         start_time = time.time()
-        
+
+        output_list = []
         for val_step, batch in enumerate(self.val_loader):
             if val_step >= steps:
                 break
-            _, _, _, _, info_dict, output_dict = self.edit_step(batch, training=False)
+            _, _, _, _, info_dict, output_dict = self.edit_step(batch, training=False, log_output=True)
             averager.add(info_dict)
+            output_list.append(output_dict)
 
             if (
                 log
@@ -231,6 +203,22 @@ class MultimodalTrainer(BaseTrainerCap):
         stats = averager.average()
         stats["eval_time/elapsed"] = elapsed
         stats["eval_time/average"] = elapsed / steps
+
+        # end of epoch, prossess output_list, and generate evaluate info
+        # edit_outputs = [item['edit_output'] for item in output_list]
+        # edit_outputs = [item for sublist in edit_outputs for item in sublist]
+        edit_outputs = None
+        post_edit_outputs = [item['post_edit_output'] for item in output_list]
+        post_edit_outputs = [item for sublist in post_edit_outputs for item in sublist]
+        gt_outputs = [item['gt_output'] for item in output_list]
+        gt_outputs = [item for sublist in gt_outputs for item in sublist]
+        base_outputs = [item['base_output'] for item in output_list]
+        base_outputs = [item for sublist in base_outputs for item in sublist]
+        post_base_outputs = [item['post_base_output'] for item in output_list]
+        post_base_outputs = [item for sublist in post_base_outputs for item in sublist]
+
+        self.evaluate_cap(edit_outputs, post_edit_outputs, gt_outputs, base_outputs, post_base_outputs)
+
 
         return stats
         

@@ -34,45 +34,6 @@ from torch_geometric.data import Data, Batch
 
 import pdb
 
-# class CheBI_20_CapEdit(Dataset, ABC):
-#     def __init__(self, path, config, split):
-#         self.split = split
-#         super(CheBI_20_CapEdit, self).__init__(path, config)
-#         self.path = path
-#         self.config = config
-#         self._load_data()
-#         self._featurize()
-    
-#     def _featurize(self):
-#         """
-#         derive each item representation
-#         1. aggregate all the featurizers
-#         2. derive each item representation
-#         """
-#         featurizer = MolMultiModalFeaturizer(self.config)
-#         featurizer.set_mol2text_dict(self.smi2text)
-#         self.mols = [featurizer(smi) for smi in self.smiles]
-        
-
-#     def __getitem__(self, index):
-#         return self.mols[index]
-
-#     def __len__(self):
-#         return len(self.smiles)
-
-#     def _load_data(self):
-#         self.smiles = []
-#         self.texts = []
-#         with open(os.path.join(self.path, self.split + ".txt")) as f:
-#             reader = csv.DictReader(f, delimiter='\t', quoting=csv.QUOTE_NONE)
-#             for line in reader:
-#                 if valid_smiles(line["SMILES"]):
-#                     self.smiles.append(line["SMILES"])
-#                     self.texts.append(line["text"])
-#         self.smi2text = dict(zip(self.smiles, self.texts))
-#         if "additional_text" in self.config["modality"]:
-#             self.smi2addtext = dict(zip(self.smiles, self.texts))
-
 
 
 
@@ -95,15 +56,20 @@ class CheBI_20_CapEdit(Dataset, ABC):
             self.annotation = self.annotation[:size]  
         featurizer = MolMultiModalFeaturizerEdit(self.config)
         for i, record in enumerate(tqdm(self.annotation)):
+            if not valid_smiles(record['SMILES']) or not valid_smiles(record['locality']['SMILES']):
+                continue
             # derive graph representation
             mol = featurizer(record['SMILES'], skip=['text'])
             # build description
             # description = ''.join(record['description'].keys())
             # text_pred = featurizer(description, skip=['structure'])
-            description_target = ''.join(record['corrupted_description'].keys())
+            try: # if succeed, correct2wrong
+                description_target = ''.join(record['corrupted_description'].keys())
+            except:
+                description_target = ''.join(record['description'].keys())
             text_target = featurizer(description_target, skip=['structure'])
             loc_mol = featurizer(record['locality']['SMILES'], skip=['text'])
-            des_loc = ''.join(record['locality']['description'].keys())
+            des_loc = ''.join(record['locality']['description'].keys()) # training dataset default learned by models
             loc_text = featurizer(des_loc, skip=['structure'])
             # tensor
             text_target = {
@@ -156,6 +122,7 @@ class CheBI_20_CapEdit(Dataset, ABC):
 
             data.append(item)
         self._data = data
+        print(f"Dataset size: {len(self._data)}")
 
     def __getitem__(self, index):
         return self._data[index]

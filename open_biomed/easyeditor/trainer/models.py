@@ -78,11 +78,10 @@ class BertClassifier(torch.nn.Module):
 def get_model(config):
     if config.model_class == "BertClassifier":
         model = BertClassifier(config.model_name)
-    elif config.model_name == "MoMu":
+    elif config.model_name == "MoMu" or config.model_name == 'MolFM':
         if config.args.config_path.split('/')[2] == 'smiedit':
             model = Text2SMILESModel(config.cfg['network'])
         elif config.args.config_path.split('/')[2] == 'capedit':
-            
             if config.cfg["data"]["mol"]["featurizer"]["structure"]["name"] == "MultiScale":
                 model = GraphEnhancedMolCapModel(config.cfg["network"])
             else:
@@ -136,7 +135,10 @@ def get_model(config):
             state_dict = torch.load(config.args.output_path, map_location=config.args.device)['model_state_dict']
             model.load_state_dict(state_dict)
         elif config.args.config_path.split('/')[2] == 'capedit':
-            state_dict = torch.load(config.cfg['network']['graph']['init_checkpoint'], map_location=config.args.device)['state_dict']
+            try:
+                state_dict = torch.load(config.cfg['network']['graph']['init_checkpoint'], map_location=config.args.device)['state_dict']
+            except:
+                state_dict = torch.load(config.args.output_path, map_location=config.args.device)['model_state_dict']
             try:
                 model.load_state_dict(state_dict)
             except RuntimeError:

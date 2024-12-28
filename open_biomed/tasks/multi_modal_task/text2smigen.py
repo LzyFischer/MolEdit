@@ -45,7 +45,6 @@ def train_text2smi(train_loader, val_loader, test_loader, test_dataset, model, a
         #model.train()
 
         for mol in train_loader:
-            pdb.set_trace()
             mol = ToDevice(mol, device)
             loss = model(mol).loss
             optimizer.zero_grad()
@@ -84,7 +83,7 @@ def test_text2smi(test_dataset, test_loader, model, args, device):
     logger.info("Testing...")
     for i, mol in enumerate(tqdm(test_loader)):
         mol = ToDevice(mol, device)
-        output = model.decode(mol, num_beams=5, max_length=512)
+        output = model.decode(mol, num_beams=1, max_length=512)
         for o in output:
             outputs.append(o)
         if i <= 10:
@@ -106,11 +105,11 @@ def test_text2smi(test_dataset, test_loader, model, args, device):
     with open(args.smi_save_path, "w") as f:
         f.write("text\tground truth\toutput\n")
         for i in range(N):
-            output_tokens.append([c for c in outputs[i]])
-            gt_tokens.append([[c for c in gts[i]]])
+            # output_tokens.append([c for c in outputs[i]])
+            # gt_tokens.append([[c for c in gts[i]]])
             try:
-                mol_output = Chem.MolFromSmiles(outputs[i])
-                mol_gt = Chem.MolFromSmiles(gts[i])
+                mol_output = Chem.MolFromSmiles(outputs[i].replace("\\\\", ""))
+                mol_gt = Chem.MolFromSmiles(gts[i].replace("\\\\", ""))
                 if Chem.MolToInchi(mol_output) == Chem.MolToInchi(mol_gt):
                     n_exact += 1
                 maccs_sim.append(DataStructs.FingerprintSimilarity(MACCSkeys.GenMACCSKeys(mol_output), MACCSkeys.GenMACCSKeys(mol_gt), metric=DataStructs.TanimotoSimilarity))
@@ -120,6 +119,25 @@ def test_text2smi(test_dataset, test_loader, model, args, device):
                 n_bad_mols += 1
             levs.append(lev(outputs[i], gts[i]))
             f.write("%s\t%s\t%s\n" % (test_dataset.texts[i], gts[i], outputs[i]))
+    
+    ## save the low score outputs in a format file, including CID, smiles, gts, and ground truths
+    momu_smiles = []
+    for i in tqdm(range(len(outputs))):
+        if levs[i] < 15:
+            continue
+        # record the CID
+        item_dict = {}
+        item_dict['CID'] = test_dataset.CIDs[i]
+        item_dict['description'] = test_dataset.texts[i]
+        item_dict['SMILES'] = test_dataset.smiles[i]
+        item_dict['outputs'] = outputs[i]
+        momu_smiles.append(item_dict)
+    
+    with open('./datasets/moledit/molfm_smiles.json', 'w') as f:
+        json.dump(momu_smiles, f, indent=4)
+    
+    pdb.set_trace()
+
 
     bleu = corpus_bleu(gt_tokens, output_tokens)
     return {
@@ -204,28 +222,34 @@ if __name__ == "__main__":
     train_dataset = SUPPORTED_MOLCAP_DATASET[args.dataset](args.dataset_path, config["data"]["mol"], split="train")
     val_dataset = SUPPORTED_MOLCAP_DATASET[args.dataset](args.dataset_path, config["data"]["mol"], split="validation")
     test_dataset = SUPPORTED_MOLCAP_DATASET[args.dataset](args.dataset_path, config["data"]["mol"], split="test")
-    smiles = train_dataset.smiles[:20]
-    texts = train_dataset.texts[:20]
-    train_dataset = torch.utils.data.Subset(train_dataset, range(20))
-    train_dataset.smiles = smiles
-    train_dataset.texts = texts
+    # smiles = test_dataset.smiles[200:220]
+    # texts = test_dataset.texts[200:220]
+    # CIDs = test_dataset.CIDs[200:220]
+    # test_dataset = torch.utils.data.Subset(test_dataset, range(200,220))
+    # test_dataset.smiles = smiles
+    # test_dataset.texts = texts
+    # test_dataset.CIDs = CIDs
     
     collator = MolCollator(config["data"]["mol"])
     train_dataloader = DataLoader(train_dataset, args.batch_size, shuffle=False, collate_fn=collator, num_workers=args.num_workers)
     val_dataloader = DataLoader(val_dataset, args.batch_size, shuffle=False, collate_fn=collator, num_workers=args.num_workers)
     test_dataloader = DataLoader(test_dataset, args.batch_size, shuffle=False, collate_fn=collator, num_workers=args.num_workers)
-
     # load model
     model = Text2SMILESModel(config["network"])
     model = model.to(device)
+    
+
 
     if args.mode == "train":
         train_text2smi(train_dataloader, val_dataloader, test_dataloader, test_dataset, model, args, device)
     elif args.mode == "test":
+        # state_dict = torch.load('/project/uvadm/zhenyu/project/OpenBioMed/ckpts/finetune_ckpts/text2smi_old/checkpoint_193.pth', map_location=device)["model_state_dict"]
+        # res = model.load_state_dict(state_dict)
+        # model = model.to(device)
         if os.path.exists(args.output_path):
-            state_dict = torch.load(args.output_path + '/checkpoint_17.pth', map_location=device)["model_state_dict"]
+            state_dict = torch.load(args.output_path + '/checkpoint_65.pth', map_location=device)["model_state_dict"]
             model.load_state_dict(state_dict)
-        results = test_text2smi(train_dataset, train_dataloader, model, args, device)
+        results = test_text2smi(test_dataset, test_dataloader, model, args, device)
         print(results)
     elif args.mode == "traintest":
         train_text2smi(train_dataloader, val_dataloader, test_dataloader, test_dataset, model, args, device)

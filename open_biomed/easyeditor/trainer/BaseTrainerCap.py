@@ -4,6 +4,7 @@ import os
 import shutil
 import tempfile
 import time
+from tqdm import tqdm
 
 import torch
 import copy
@@ -13,7 +14,7 @@ from omegaconf import OmegaConf
 from .models import *
 from torch.utils.data import Dataset, DataLoader
 import sys 
-sys.path.append("/project/uvadm/zhenyu/project/OpenBioMed/open_biomed/easyeditor")
+sys.path.append("./open_biomed/easyeditor")
 import importlib
 from .utils import (
     EarlyStopper,
@@ -76,6 +77,8 @@ class BaseTrainerCap:
         elif 'mistral' in self.config.model_name.lower():
             collate_fn = train_set.collate_gpt_fn
         elif 'momu' in self.config.model_name.lower():
+            collate_fn = train_set.collate_fn
+        elif 'molfm' in self.config.model_name.lower():
             collate_fn = train_set.collate_fn
         else:
             raise NotImplementedError(f'Model {self.config.model_class} not supported yet.')
@@ -197,7 +200,7 @@ class BaseTrainerCap:
                 break
             # batch loop
             output_list = []
-            for i, batch in enumerate(self.train_loader):
+            for i, batch in tqdm(enumerate(self.train_loader)):
                 self.global_iter += 1
                 if self.global_iter >= self.config.max_iters:
                     should_stop = True
@@ -211,9 +214,14 @@ class BaseTrainerCap:
                             averager.add(train_info)
                             n_edits_batch = []
                     else:
-                        train_info, output_dict = self.train_step(batch)
+                        if self.global_iter % self.config.log_interval == 0:
+                            log_output = True
+                        else:
+                            log_output = False
+                        train_info, output_dict = self.train_step(batch, log_output=log_output)
                         averager.add(train_info)
-                        output_list.append(output_dict)
+                        if log_output:
+                            output_list.append(output_dict)
 
                     if self.global_iter % self.config.log_interval == 0:
                         avg_info = averager.average()
@@ -236,19 +244,20 @@ class BaseTrainerCap:
                         )
                         should_stop = True
                         break
-            # end of epoch, prossess output_list, and generate evaluate info
-            edit_outputs = [item['edit_output'] for item in output_list]
-            edit_outputs = [item for sublist in edit_outputs for item in sublist]
-            post_edit_outputs = [item['post_edit_output'] for item in output_list]
-            post_edit_outputs = [item for sublist in post_edit_outputs for item in sublist]
-            gt_outputs = [item['gt_output'] for item in output_list]
-            gt_outputs = [item for sublist in gt_outputs for item in sublist]
-            base_outputs = [item['base_output'] for item in output_list]
-            base_outputs = [item for sublist in base_outputs for item in sublist]
-            post_base_outputs = [item['post_base_output'] for item in output_list]
-            post_base_outputs = [item for sublist in post_base_outputs for item in sublist]
+                    # end of epoch, prossess output_list, and generate evaluate info
+                    # edit_outputs = [item['edit_output'] for item in output_list]
+                    # edit_outputs = [item for sublist in edit_outputs for item in sublist]
+                    edit_outputs = None
+                    post_edit_outputs = [item['post_edit_output'] for item in output_list]
+                    post_edit_outputs = [item for sublist in post_edit_outputs for item in sublist]
+                    gt_outputs = [item['gt_output'] for item in output_list]
+                    gt_outputs = [item for sublist in gt_outputs for item in sublist]
+                    base_outputs = [item['base_output'] for item in output_list]
+                    base_outputs = [item for sublist in base_outputs for item in sublist]
+                    post_base_outputs = [item['post_base_output'] for item in output_list]
+                    post_base_outputs = [item for sublist in post_base_outputs for item in sublist]
 
-            self.evaluate_smi(edit_outputs, gt_outputs, base_outputs, post_edit_outputs, post_base_outputs)
+                    self.evaluate_cap(edit_outputs, post_edit_outputs, gt_outputs, base_outputs, post_base_outputs)
         
         if not self.config.eval_only:
             LOG.info(f"Training complete after {self.global_iter+1} steps.")
@@ -294,8 +303,9 @@ class BaseTrainerCap:
             LOG.info("Wrote results to:")
             LOG.info(results_path)
 
-    def evaluate_smi(self, edit_outputs, post_edit_outputs, gt_outputs, base_outputs, post_base_outputs):
-        self.evaluate_pair(edit_outputs, gt_outputs, 'edit')
+    def evaluate_cap(self, edit_outputs, post_edit_outputs, gt_outputs, base_outputs, post_base_outputs):
+        # self.evaluate_pair(edit_outputs, gt_outputs, 'edit')
+        pdb.set_trace()
         self.evaluate_pair(post_edit_outputs, gt_outputs, 'post_edit')
         self.evaluate_pair(base_outputs, post_base_outputs, 'base')
 
@@ -319,6 +329,7 @@ class BaseTrainerCap:
 
             meteor_scores.append(meteor_score(gt_tokens[i], output_tokens[i]))
             rouge_scores.append(scorer.score(outputs[i], gts[i]))
+        pdb.set_trace()
         bleu2 = corpus_bleu(gt_tokens, output_tokens, weights=(0.5, 0.5))
         bleu4 = corpus_bleu(gt_tokens, output_tokens, weights=(0.25, 0.25, 0.25, 0.25))
         

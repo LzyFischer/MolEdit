@@ -1,17 +1,18 @@
 #!/bin/bash
 MODE="train"
-MODEL="momu"
+MODEL="molfm"
 DEVICE=$1
 EPOCHS=100
 
 mkdir ./ckpts/finetune_ckpts/capedit/${MODEL}
-cd /project/uvadm/zhenyu/project/OpenBioMed
+# cd /project/uvadm/zhenyu/project/OpenBioMed
 
 python open_biomed/tasks/edit_task/capedit.py \
 --device ${DEVICE} \
---config_path ./configs/capedit/${MODEL}-molt5.json \
+--config_path ./configs/capedit/${MODEL}-molt5_mend.json \
 --dataset chebi-20 \
---dataset_path ./datasets/moledit/locality_molecules.json \
+--dataset_path ./datasets/moledit/Wrong2Correct/caption \
+--output_path ./ckpts/finetune_ckpts/molcap/${MODEL}/checkpoint_99.pth \
 --caption_save_path ./tmps/capedit/${MODEL}-captions.txt \
 --mode ${MODE} \
 --epochs ${EPOCHS} \

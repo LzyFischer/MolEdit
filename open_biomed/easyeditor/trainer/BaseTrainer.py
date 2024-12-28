@@ -13,7 +13,7 @@ from omegaconf import OmegaConf
 from .models import *
 from torch.utils.data import Dataset, DataLoader
 import sys 
-sys.path.append("/project/uvadm/zhenyu/project/OpenBioMed/open_biomed/easyeditor")
+sys.path.append("./open_biomed/easyeditor")
 import importlib
 from .utils import (
     EarlyStopper,
@@ -79,8 +79,6 @@ class BaseTrainer:
         self.val_loader = DataLoader(val_set, batch_size=self.config.val_batch_size,
                                        shuffle=False, collate_fn=collate_fn)
 
-        # val_batch = next(iter(self.val_loader))
-        # model_.decode(val_batch['edit_inner'], 5, 512)
 
         if self.config.eval_only:
             # Eval once and quit

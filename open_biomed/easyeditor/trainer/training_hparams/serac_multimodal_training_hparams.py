@@ -32,6 +32,7 @@ class SERACMultimodalTrainingHparams(HyperParams):
 
     # Method
     alg: str
+    alg_name: str
     lr: float
     edit_lr: float
     seed: int
@@ -92,9 +93,12 @@ class SERACMultimodalTrainingHparams(HyperParams):
     max_iters: Optional[int] = None
     pretrained_ckpt: Optional[str] = None
 
+    cfg: Any = None
+    args: Any = None
+
 
     @classmethod
-    def from_hparams(cls, hparams_name_or_path: str):
+    def from_hparams(cls, hparams_name_or_path: str, cfg: Any, args: Any):
 
         if '.yaml' not in hparams_name_or_path:
             hparams_name_or_path = hparams_name_or_path + '.yaml'
@@ -104,6 +108,13 @@ class SERACMultimodalTrainingHparams(HyperParams):
             config = super().construct_float_from_scientific_notation(config)
 
 
-        assert (config and config['alg'] == 'SERAC_MULTI') or print(f'SERACMultimodalTrainingHyperParams can not load from {hparams_name_or_path}, '
-                                                f'alg_name is {config["alg"]} ')
+        assert (config and config['alg_name'] == 'SERAC') or print(f'SERACMultimodalTrainingHyperParams can not load from {hparams_name_or_path}, '
+                                                f'alg_name is {config["alg_name"]} ')
+
+        config['args'] = args
+        config['cfg'] = cfg
+
+        # replace
+        config['device'] = int(config['args'].device.split(":")[-1])
+
         return cls(**config)

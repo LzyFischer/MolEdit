@@ -8,6 +8,8 @@ from .editable_model import EditableModel
 from ..models import BertClassifier
 from transformers import GPT2Tokenizer, GPT2TokenizerFast
 
+import pdb
+
 LOG = logging.getLogger(__name__)
 
 
@@ -22,6 +24,17 @@ class SERAC(EditableModel):
                  replacement=None, replacement_tok=None, cache_inputs=None, cache_labels=None,
                  scale=None):
         super().__init__(model, config, model_constructor)
+
+        # edit mode utilize for discriminate input to be smiles or text
+        if 'capedit' in config.args.config_path:
+            self.edit_mode = 'caption'
+        else:
+            self.edit_mode = 'generation'
+
+        try:
+            self.model.name_or_path = config.cfg["network"]['smiles']['model_name_or_path']
+        except:
+            self.model.name_or_path = config.cfg["network"]['text']['model_name_or_path']
 
         if not str(self.config.device).startswith('cuda'):
             self.config.device = f'cuda:{self.config.device}'
@@ -55,6 +68,8 @@ class SERAC(EditableModel):
             else:
                 if config.model_class == "BertClassifier":
                     self.replacement = BertClassifier(config.small_name)
+                elif config.model_name == 'MoMu':
+                    self.replacement = copy.deepcopy(self.model)
                 else:
                     self.replacement = getattr(transformers, config.model_class).from_pretrained(config.small_name, cache_dir='./hugging_cache')
                 if self.replacement_tok.sep_token is None and "gpt" not in self.model.name_or_path.lower():
@@ -158,9 +173,28 @@ class SERAC(EditableModel):
             tokens = toks.masked_fill(toks == -100, tok.pad_token_id)
             return tok.batch_decode(tokens, skip_special_tokens=True)
 
-        inputs = detokenize(batch["input_ids"], self.replacement_tok)
+        if 'momu' in self.config.model_name.lower():
+            try:
+                # caption
+                input_ids = batch['structure']['SMILES']['input_ids']
+                self.edit_mode ='caption'
+            except:
+                # generation
+                input_ids = batch['text']['input_ids']
+                self.edit_mode = 'generation'
+            inputs = detokenize(input_ids, self.replacement_tok)
+        else:
+            inputs = detokenize(batch["input_ids"], self.replacement_tok)
+
         if "bert" in self.config.model_name.lower():
             labels = ["" for _ in batch["labels"]]
+        elif 'momu' in self.config.model_name.lower():
+            if self.edit_mode == 'caption':
+                # caption
+                labels = detokenize(batch["text"]['input_ids'], self.replacement_tok)
+            else:
+                # generation
+                labels = detokenize(batch['structure']['input_ids'], self.replacement_tok)
         else:
             labels = detokenize(batch["labels"], self.replacement_tok)
 
@@ -233,12 +267,27 @@ class SERAC(EditableModel):
             inputs = [cin + sep + clab + sep for cin, clab in zip(self.cache_inputs, self.cache_labels)]
         return inputs
 
-    def build_rep_input_tokens(self, kwargs, idxs, generation=False):
-        assert len(idxs) == len(kwargs["input_ids"]), "Need one cache idx for each test input"
+    def build_rep_input_tokens(self, args, idxs, generation=False):
+        if 'momu' in self.config.model_name.lower():
+            pdb.set_trace()
+            if self.edit_mode == 'caption':
+                # caption
+                input_ids = args['structure']['SMILES']['input_ids']
+            else:
+                # generation
+                input_ids = args['text']['input_ids']
+            test_inputs = self.replacement_tok.batch_decode(input_ids, skip_special_tokens=True)
+        else:
+            input_ids = kwargs["input_ids"]
+            test_inputs = self.replacement_tok.batch_decode(kwargs["input_ids"], skip_special_tokens=True)
+
+        assert len(idxs) == len(input_ids), "Need one cache idx for each test input"
         cache_contexts = self.build_rep_cache_contexts()
         selected_contexts = [cache_contexts[idx.item()] for idx in idxs]
-        test_inputs = self.replacement_tok.batch_decode(kwargs["input_ids"], skip_special_tokens=True)
+        
+
         rep_texts = [ctx + inp for ctx, inp in zip(selected_contexts, test_inputs)]
+        pdb.set_trace()
         rep_input_tokens = self.replacement_tok(rep_texts, return_tensors="pt", padding=True).to(self.config.device)
 
         rep_kwargs = {
@@ -264,7 +313,16 @@ class SERAC(EditableModel):
 
     def run_classifier(self, *inputs, **kwargs):
         cache_inputs = self.build_cls_cache_inputs()
-        test_inputs = self.replacement_tok.batch_decode(kwargs["input_ids"], skip_special_tokens=True)
+        if 'momu' in self.config.model_name.lower():
+            if self.edit_mode == 'caption':
+                # caption
+                input_ids = inputs[0]['structure']['SMILES']['input_ids']
+            else:
+                # generation
+                input_ids = inputs[0]['text']['input_ids']
+            test_inputs = self.replacement_tok.batch_decode(input_ids, skip_special_tokens=True)
+        else:
+            test_inputs = self.replacement_tok.batch_decode(kwargs["input_ids"], skip_special_tokens=True)
 
         if self.config.cross_attend:
             log_sim_matrix = self.crossattend_logsim_matrix(cache_inputs, test_inputs)
@@ -277,10 +335,14 @@ class SERAC(EditableModel):
         cls_sims, cls_idxs = sims.max(-1)
         return cls_sims, cls_idxs, log_sim_matrix
 
+    def decode_ids(self, mol, num_beams, max_length):
+        return self.model.decode_ids(mol, num_beams, max_length)
+
     def generate(self, *args, **kwargs):
         input_text = self.replacement_tok.batch_decode(kwargs["input_ids"], skip_special_tokens=True)
 
         assert len(args) == 0, "Should only pass named arguments to generate()"
+        pdb.set_trace()
         if len(self.cache_inputs) > 0:
             cls_sims, cls_idxs, _ = self.run_classifier(*args, **kwargs)
             assert cls_sims.numel() == 1
@@ -312,6 +374,8 @@ class SERAC(EditableModel):
                                                 attention_mask=kwargs['attention_mask']).float()
                     # if 'labels' in kwargs.keys():
                     #     super_out = super_out[:, -kwargs["labels"].shape[-1]:, :]
+                elif hasattr(self.model, "name_or_path") and "molt5" in self.model.name_or_path.lower():
+                    super_out = super().forward(*inputs, **kwargs).logits
                 else:
                     super_out = super().forward(*inputs, **kwargs).float()
                 torch.set_grad_enabled(grad_enabled)
@@ -320,6 +384,8 @@ class SERAC(EditableModel):
                 if hasattr(self.model, "name_or_path") and ("gpt" in self.model.name_or_path.lower() or "llama" in self.model.name_or_path.lower() or 'baichuan'in self.model.name_or_path.lower()):
                     base_logits = super().forward(*inputs, input_ids=kwargs['input_ids'],
                                                   attention_mask=kwargs['attention_mask']).float()
+                elif hasattr(self.model, "name_or_path") and "molt5" in self.model.name_or_path.lower():
+                    base_logits = super().forward(*inputs, **kwargs).logits
                 else:
                     base_logits = super().forward(*inputs, **kwargs).float()
                 # if hasattr(self.model, "name_or_path") and "gpt" in self.model.name_or_path.lower():
@@ -333,7 +399,8 @@ class SERAC(EditableModel):
                     del base_logits
 
         cls_sims, cls_idxs, cls_logits = self.run_classifier(*inputs, **kwargs)
-        rep_cls_inputs = self.build_rep_input_tokens(kwargs, cls_idxs)
+        rep_cls_inputs = self.build_rep_input_tokens(inputs, cls_idxs)
+        # rep_cls_inputs = self.build_rep_input_tokens(kwargs, cls_idxs)
         if self.config.freeze_cntr:
             rep_cls_logits = _logits(super().forward(**rep_cls_inputs))
         else:
@@ -342,7 +409,9 @@ class SERAC(EditableModel):
         if pos_pairs is not None:
             assert (pos_pairs[:, 0] == torch.arange(pos_pairs.shape[0], device=pos_pairs.device)).all()
             gold_idxs = pos_pairs[:, 1]
-            rep_gold_inputs = self.build_rep_input_tokens(kwargs, gold_idxs)
+            rep_gold_inputs = self.build_rep_input_tokens(args, gold_idxs)
+            # rep_gold_inputs = self.build_rep_input_tokens(kwargs, gold_idxs)
+
             if self.config.freeze_cntr:
                 rep_gold_logits = _logits(super().forward(**rep_gold_inputs))
             else:
@@ -445,6 +514,8 @@ class SERAC_MULTI(EditableModel):
                             v.requires_grad = True
                         else:
                             v.requires_grad = False
+                elif config.model_name == 'MoMu':
+                    self.replacement = copy.deepcopy(self.model)
                 else:
                     self.replacement = getattr(transformers, config.model_class).from_pretrained(config.small_name)
                 if self.replacement_tok.sep_token is None and "gpt" not in config.name.lower():
@@ -709,6 +780,8 @@ class SERAC_MULTI(EditableModel):
 
         print(f"Returning base model output for '{input_text}'")
         return self.model.generate(*args, **kwargs)
+    
+    
 
     def forward(self, *inputs, return_logits_only=True, eps=torch.finfo(torch.float32).eps, pos_pairs=None, **kwargs):
         grad_enabled = torch.is_grad_enabled()

@@ -1,3 +1,25 @@
+# custom
+/logs/*
+/.vscode
+/assets/*
+/ckpts/**/*
+/datasets/**/*
+!/ckpts/**/.placeholder
+!/datasets/**/.placeholder
+
+results/*
+hugging_cache
+
+#files
+*.csv
+*.pt
+*.txt
+!requirements.txt
+*.pth
+
+
+
+
 # Byte-compiled / optimized / DLL files
 __pycache__/
 *.py[cod]
@@ -137,19 +159,3 @@ dmypy.json
 # Cython debug symbols
 cython_debug/
 
-/logs/*
-/.vscode
-/assets/*
-/ckpts/**/*
-/datasets/**/*
-!/ckpts/**/.placeholder
-!/datasets/**/.placeholder
-
-results/*
-
-#files
-*.csv
-*.pt
-*.txt
-!requirements.txt
-*.pth

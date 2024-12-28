@@ -23,6 +23,7 @@ from rouge_score import rouge_scorer
 from open_biomed.datasets.molcap_dataset import SUPPORTED_MOLCAP_DATASET
 from models.multimodal.text2mol import Text2MolMLP
 from models.task_model.molcap_model import MolCapModel, GraphEnhancedMolCapModel
+import json
 
 from utils import AverageMeter, ToDevice, MolCollator
 
@@ -44,7 +45,7 @@ def train_molcap(train_loader, val_loader, test_loader, test_dataset, model, arg
 
         for mol in train_loader:
             mol = ToDevice(mol, device)
-            loss = model(mol)
+            loss = model(mol).loss
             optimizer.zero_grad()
             loss.backward()
             optimizer.step()
@@ -55,9 +56,9 @@ def train_molcap(train_loader, val_loader, test_loader, test_dataset, model, arg
                 logger.info("Steps=%d Training Loss=%.4lf" % (step, running_loss.get_average()))
                 running_loss.reset()
         val_molcap(val_loader, model, device)
-        if (epoch + 1) % 10 == 0:
+        if (epoch + 1) % 1 == 0:
             torch.save({'model_state_dict': model.state_dict()}, os.path.join(args.output_path, "checkpoint_" + str(epoch) + ".pth"))
-            print(test_molcap(test_dataset, test_loader, model, args, device))
+            # print(test_molcap(test_dataset, test_loader, model, args, device))
     return model
 
 def val_molcap(val_loader, model, device):
@@ -68,7 +69,7 @@ def val_molcap(val_loader, model, device):
     with torch.no_grad():
         for mol in val_loader:
             mol = ToDevice(mol, device)
-            loss = model(mol)
+            loss = model(mol).loss
             val_loss += loss.detach().cpu().item()
     logger.info("validation loss %.4lf" % (val_loss / len(val_loader)))
     return val_loss / len(val_loader)
@@ -82,7 +83,7 @@ def test_molcap(test_dataset, test_loader, model, args, device):
     with torch.no_grad():
         for i, mol in enumerate(tqdm(test_loader)):
             mol = ToDevice(mol, device)
-            output = model.decode(mol, num_beams=5, max_length=512)
+            output = model.decode(mol, num_beams=1, max_length=512)
             outputs += output
             if i <= 3:
                 for j in range(5):
@@ -127,6 +128,22 @@ def test_molcap(test_dataset, test_loader, model, args, device):
             f.write(test_dataset.smiles[i] + '\t' + gts[i] + '\t' + outputs[i] + '\n')
     bleu2 = corpus_bleu(gt_tokens, output_tokens, weights=(0.5, 0.5))
     bleu4 = corpus_bleu(gt_tokens, output_tokens, weights=(0.25, 0.25, 0.25, 0.25))
+
+    ## save the low score outputs in a format file, including CID, smiles, gts, and ground truths
+    momu_caption = []
+    for i in range(len(outputs)):
+        if rouge_scores[i]['rouge2'].precision > 0.5:
+            continue
+        # record the CID
+        item_dict = {}
+        item_dict['CID'] = test_dataset.CIDs[i]
+        item_dict['SMILES'] = test_dataset.smiles[i]
+        item_dict['description'] = gts[i]
+        item_dict['outputs'] = outputs[i]
+        momu_caption.append(item_dict)
+    
+    with open('./datasets/moledit/molfm_caption.json', 'w') as f:
+        json.dump(momu_caption, f, indent=4)
 
     return {
         "BLEU-2": bleu2,
@@ -244,8 +261,11 @@ if __name__ == "__main__":
     if args.mode == "train":
         train_molcap(train_dataloader, val_dataloader, test_dataloader, test_dataset, model, args, device)
     elif args.mode == "test":
-        if os.path.exists(args.output_path):
-            state_dict = torch.load(args.output_path, map_location=device)["model_state_dict"]
+        # if os.path.exists(args.output_path):
+        #     state_dict = torch.load(args.output_path, map_location=device)["model_state_dict"]
+        #     model.load_state_dict(state_dict)
+        if 'molfm' in args.config_path:
+            state_dict = torch.load('./ckpts/finetune_ckpts/molcap/molfm/checkpoint_99.pth', map_location=device)["model_state_dict"]
             model.load_state_dict(state_dict)
         results = test_molcap(test_dataset, test_dataloader, model, args, device)
         print(results)

@@ -12,6 +12,7 @@ from torch.utils.data import Dataset
 from feature.mol_featurizer import MolMultiModalFeaturizer
 from feature.text_featurizer import TextTransformerTokFeaturizer
 from utils.mol_utils import valid_smiles
+import pdb
 
 class MolCapDataset(Dataset, ABC):
     def __init__(self, path, config):
@@ -28,7 +29,11 @@ class MolCapDataset(Dataset, ABC):
     def _featurize(self):
         featurizer = MolMultiModalFeaturizer(self.config)
         featurizer.set_mol2text_dict(self.smi2text)
-        self.mols = [featurizer(smi) for smi in self.smiles]
+        self.mols = []
+        for i, smi in enumerate(self.smiles):
+            dict_smiles = featurizer(smi)
+            dict_smiles['CID'] = (self.CIDs[i])
+            self.mols.append(dict_smiles)
         if "additional_text" in self.config["modality"]:
             featurizer = TextTransformerTokFeaturizer(self.config["featurizer"]["additional_text"])
             for i, smi in enumerate(self.smiles):
@@ -48,10 +53,12 @@ class CheBI_20(MolCapDataset):
     def _load_data(self):
         self.smiles = []
         self.texts = []
+        self.CIDs = []
         with open(os.path.join(self.path, self.split + ".txt")) as f:
             reader = csv.DictReader(f, delimiter='\t', quoting=csv.QUOTE_NONE)
             for line in reader:
                 if valid_smiles(line["SMILES"]):
+                    self.CIDs.append(line["CID"])
                     self.smiles.append(line["SMILES"])
                     self.texts.append(line["description"])
                 else:
