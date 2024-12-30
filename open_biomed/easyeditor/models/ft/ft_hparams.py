@@ -1,5 +1,5 @@
 from dataclasses import dataclass
-from typing import List
+from typing import Optional, Any, List
 import yaml
 
 from ...util.hparams import HyperParams
@@ -14,6 +14,7 @@ class FTHyperParams(HyperParams):
     weight_decay: float
     kl_factor: float
     norm_constraint: float
+    log_interval: int
 
     # Module templates
     rewrite_module_tmp: str
@@ -32,8 +33,13 @@ class FTHyperParams(HyperParams):
     max_length: int = 40
     model_parallel: bool = False
 
+    cfg: Any = None
+    args: Any = None
+
+    loc: str = None
+
     @classmethod
-    def from_hparams(cls, hparams_name_or_path: str):
+    def from_hparams(cls, hparams_name_or_path: str, cfg=None, args=None):
 
         if '.yaml' not in hparams_name_or_path:
             hparams_name_or_path = hparams_name_or_path + '.yaml'
@@ -44,4 +50,11 @@ class FTHyperParams(HyperParams):
 
         assert (config and config['alg_name'] == 'FT') or print(f'FTHyperParams can not load from {hparams_name_or_path}, '
                                                 f'alg_name is {config["alg_name"]} ')
+
+        if cfg is not None and args is not None:
+            config['args'] = args
+            config['cfg'] = cfg
+
+            # replace
+            config['device'] = int(config['args'].device.split(":")[-1])
         return cls(**config)

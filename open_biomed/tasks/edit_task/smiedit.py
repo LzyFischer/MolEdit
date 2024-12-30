@@ -10,6 +10,7 @@ import argparse
 import json
 from tqdm import tqdm
 import numpy as np
+import wandb
 
 import torch
 import torch.nn as nn
@@ -24,10 +25,12 @@ from easyeditor.dataset.smiedit_dataset import SUPPORTED_SMIEDIT_DATASET
 from models.multimodal.text2mol import Text2MolMLP
 from models.edit.multimodal_trainer import MultimodalTrainer
 from models.edit.smiedit_trainer import SmiEditTrainer
-from easyeditor.trainer.training_hparams import MENDMultimodalTrainingHparams
-from easyeditor.trainer.training_hparams import MENDRMultimodalTrainingHparams
+
+from models.multimodal.text2mol import Text2MolMLP
+from models.task_model.text2smi_model import Text2SMILESModel
 
 from utils import AverageMeter, ToDevice, MolCollator
+from tasks.edit_task.util_edit import train_text2smi
 
 import pdb
 
@@ -54,11 +57,18 @@ def add_arguments(parser):
     parser.add_argument("--text2mol_bert_path", type=str, default="../ckpts/text_ckpts/scibert_scivocab_uncased/")
     parser.add_argument("--text2mol_data_path", type=str, default="../assets/molcap/text2mol/")
     parser.add_argument("--text2mol_ckpt_path", type=str, default="../ckpts/fusion_ckpts/text2mol/test_outputfinal_weights.320.pt")
+    parser.add_argument("--wandb", type=str, default=False, choices=['True', 'False'])
+
+
+from easyeditor.trainer.training_hparams import MENDMultimodalTrainingHparams
+from easyeditor.trainer.training_hparams import MENDRMultimodalTrainingHparams
+from easyeditor.models.ft.ft_hparams import FTHyperParams
 
 
 EDIT_HPARAMS_DICT = {
     'MEND': MENDMultimodalTrainingHparams,
-    'MENDR': MENDRMultimodalTrainingHparams
+    'MENDR': MENDRMultimodalTrainingHparams,
+    'FT': FTHyperParams
 }
 
 if __name__ == "__main__":
@@ -72,6 +82,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     add_arguments(parser)
     args = parser.parse_args()
+    # str2bool
+    args.wandb = True if args.wandb == 'True' else False
     device = torch.device(args.device)
 
     config = json.load(open(args.config_path))
@@ -80,25 +92,49 @@ if __name__ == "__main__":
     edit_model_name = config['edit_config_path'].split('/')[1]
 
     training_hparams = EDIT_HPARAMS_DICT[edit_model_name].from_hparams(config['edit_config_path'], config, args)
-    train_dataset = SUPPORTED_SMIEDIT_DATASET[args.dataset](args.dataset_path.replace('.json', '_train.json'), None, training_hparams)
-    eval_dataset = SUPPORTED_SMIEDIT_DATASET[args.dataset](args.dataset_path.replace('.json', '_test.json'), None, training_hparams)
+    train_dataset = SUPPORTED_SMIEDIT_DATASET[args.dataset](os.path.join(args.dataset_path, 'train.json'), None, training_hparams)
+    eval_dataset = SUPPORTED_SMIEDIT_DATASET[args.dataset](os.path.join(args.dataset_path, 'test.json'), None, training_hparams)
     # load model and knowledge editing model
     """load the model and load the pretrained weights"""
     
-    if args.mode == "train":        
-        trainer = SmiEditTrainer(
-            config=training_hparams,
-            train_set=train_dataset,
-            val_set=eval_dataset
-        )
+    if 'ft' in edit_model_name.lower():
+        if hasattr(args, 'wandb') and args.wandb:
+            wandb.init(project="moledit", config=training_hparams)
+            wandb.run.name = training_hparams.model_name
+        else:
+            wandb.init(mode='disabled')
+        
+        # initialize model
+        model = Text2SMILESModel(config["network"])
+        model = model.to(device)
 
-        trainer.run()
+        # load state_dict
+        if 'molfm' in args.config_path:
+            state_dict = torch.load('./ckpts/finetune_ckpts/text2smi/molfm/checkpoint.pth', map_location=device)["model_state_dict"]
+            model.load_state_dict(state_dict)
+        
+        # loader data
+        train_loader = DataLoader(train_dataset, batch_size=training_hparams.batch_size,
+                                       shuffle=True, collate_fn=train_dataset.collate_fn)
+        val_loader = DataLoader(eval_dataset, batch_size=training_hparams.batch_size,
+                                       shuffle=False, collate_fn=eval_dataset.collate_fn)
+
+        train_text2smi(val_loader, model, training_hparams, args.device)
     else:
-        # evalulate the knowlege editing model with val
-        trainer = SmiEditTrainer(
-            config=training_hparams,
-            train_set=eval_dataset,
-            val_set=eval_dataset
-        )
+        if args.mode == "train":        
+            trainer = SmiEditTrainer(
+                config=training_hparams,
+                train_set=train_dataset,
+                val_set=eval_dataset
+            )
 
-        trainer.run()
+            trainer.run()
+        else:
+            # evalulate the knowlege editing model with val
+            trainer = SmiEditTrainer(
+                config=training_hparams,
+                train_set=eval_dataset,
+                val_set=eval_dataset
+            )
+
+            trainer.run()

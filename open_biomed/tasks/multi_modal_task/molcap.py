@@ -265,7 +265,7 @@ if __name__ == "__main__":
         #     state_dict = torch.load(args.output_path, map_location=device)["model_state_dict"]
         #     model.load_state_dict(state_dict)
         if 'molfm' in args.config_path:
-            state_dict = torch.load('./ckpts/finetune_ckpts/molcap/molfm/checkpoint_99.pth', map_location=device)["model_state_dict"]
+            state_dict = torch.load('./ckpts/finetune_ckpts/molcap/molfm/checkpoint.pth', map_location=device)["model_state_dict"]
             model.load_state_dict(state_dict)
         results = test_molcap(test_dataset, test_dataloader, model, args, device)
         print(results)

@@ -1,6 +1,6 @@
 from dataclasses import dataclass
 import sys 
-sys.path.append("/project/uvadm/zhenyu/project/OpenBioMed/open_biomed/easyeditor")
+sys.path.append("./open_biomed/easyeditor")
 from util.hparams import HyperParams
 from typing import Optional, Any, List
 import yaml

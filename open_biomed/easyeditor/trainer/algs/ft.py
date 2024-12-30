@@ -8,6 +8,7 @@ from higher.patch import monkeypatch as make_functional
 from losses import kl_loc_loss
 from utils import _inner_params, _logits
 
+import pdb
 
 class FT(EditableModel):
     """
@@ -26,6 +27,7 @@ class FT(EditableModel):
         self.loc_sampler = None
 
     def _edit_loss(self, model, p0, p_edited, edit_batch):
+        pdb.set_trace()
         output = _logits(model(**edit_batch, params=p_edited))
         loss_dict = self.edit_loss_fn(output, edit_batch["labels"])
         l_edit, acc = loss_dict["nll"], loss_dict["acc"]

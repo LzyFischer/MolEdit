@@ -29,6 +29,7 @@ from nltk.translate.meteor_score import meteor_score
 from rouge_score import rouge_scorer
 from transformers import BertTokenizerFast
 import pdb
+import wandb
 
 LOG = logging.getLogger(__name__)
 
@@ -168,6 +169,12 @@ class BaseTrainerCap:
             )
 
     def run(self):
+        if hasattr(self.config.args, 'wandb') and self.config.args.wandb:
+            wandb.init(project="moledit", config=self.config)
+            wandb.run.name = self.config.model_name
+        else:
+            wandb.init(mode='disabled')
+
         averager = RunningStatAverager("train")
         stopper = EarlyStopper(
             self.config.early_stop_patience, self.config.early_stop_key
@@ -257,8 +264,10 @@ class BaseTrainerCap:
                     post_base_outputs = [item['post_base_output'] for item in output_list]
                     post_base_outputs = [item for sublist in post_base_outputs for item in sublist]
 
+                    self.model.train(True)
+                    pdb.set_trace()
                     self.evaluate_cap(edit_outputs, post_edit_outputs, gt_outputs, base_outputs, post_base_outputs)
-        
+
         if not self.config.eval_only:
             LOG.info(f"Training complete after {self.global_iter+1} steps.")
         if not self.config.final_eval:
@@ -282,7 +291,7 @@ class BaseTrainerCap:
                     self.model.to("cpu")
                     self.model.load_state_dict(archive["model"])
                     self.model.to(self.config.device)
-        
+
         # final evaluation
         val_steps = self.config.val_steps if self.config.debug else None
         if self.config.alg == 'MALMEN':
@@ -305,7 +314,7 @@ class BaseTrainerCap:
 
     def evaluate_cap(self, edit_outputs, post_edit_outputs, gt_outputs, base_outputs, post_base_outputs):
         # self.evaluate_pair(edit_outputs, gt_outputs, 'edit')
-        pdb.set_trace()
+        # pdb.set_trace()
         self.evaluate_pair(post_edit_outputs, gt_outputs, 'post_edit')
         self.evaluate_pair(base_outputs, post_base_outputs, 'base')
 
@@ -329,18 +338,41 @@ class BaseTrainerCap:
 
             meteor_scores.append(meteor_score(gt_tokens[i], output_tokens[i]))
             rouge_scores.append(scorer.score(outputs[i], gts[i]))
-        pdb.set_trace()
+        # pdb.set_trace()
         bleu2 = corpus_bleu(gt_tokens, output_tokens, weights=(0.5, 0.5))
         bleu4 = corpus_bleu(gt_tokens, output_tokens, weights=(0.25, 0.25, 0.25, 0.25))
-        
+
         # logging
         if self.model.training:
             LOG.info(f"Training {name} BLEU-2: {bleu2}")
             LOG.info(f"Training {name} BLEU-4: {bleu4}")
             LOG.info(f"Training {name} METEOR: {np.mean(meteor_scores)}")
             LOG.info(f"Training {name} ROUGE-1: {np.mean([rs['rouge1'].fmeasure for rs in rouge_scores])}")
-            LOG.info(f"Training {name} ROUGE-2: {np.mean([rs['rouge2'].fmeasure for rs in rouge_scores])}")
-            LOG.info(f"Training {name} ROUGE-L: {np.mean([rs['rougeL'].fmeasure for rs in rouge_scores])}")
+            LOG.info(
+                f"Training {name} ROUGE-2: {np.mean([rs['rouge2'].fmeasure for rs in rouge_scores])}"
+            )
+            LOG.info(
+                f"Training {name} ROUGE-L: {np.mean([rs['rougeL'].fmeasure for rs in rouge_scores])}"
+            )
+        
+            wandb.log({
+                'train':
+                {   
+                    f"{name}_BLEU-2": bleu2,
+                    f"{name}_BLEU-4": bleu4,
+                    f"{name}_METEOR": np.mean(meteor_scores),
+                    f"{name}_ROUGE-1": np.mean(
+                        [rs["rouge1"].fmeasure for rs in rouge_scores]
+                    ),
+                    f"{name}_ROUGE-2": np.mean(
+                        [rs["rouge2"].fmeasure for rs in rouge_scores]
+                    ),
+                    f"{name}_ROUGE-L": np.mean(
+                        [rs["rougeL"].fmeasure for rs in rouge_scores]
+                    ),
+                }}
+            )
+
         else:
             LOG.info(f"Validation {name} BLEU-2: {bleu2}")
             LOG.info(f"Validation {name} BLEU-4: {bleu4}")
@@ -348,3 +380,21 @@ class BaseTrainerCap:
             LOG.info(f"Validation {name} ROUGE-1: {np.mean([rs['rouge1'].fmeasure for rs in rouge_scores])}")
             LOG.info(f"Validation {name} ROUGE-2: {np.mean([rs['rouge2'].fmeasure for rs in rouge_scores])}")
             LOG.info(f"Validation {name} ROUGE-L: {np.mean([rs['rougeL'].fmeasure for rs in rouge_scores])}")
+
+            wandb.log({
+                'test':
+                {   
+                    f"{name}_BLEU-2": bleu2,
+                    f"{name}_BLEU-4": bleu4,
+                    f"{name}_METEOR": np.mean(meteor_scores),
+                    f"{name}_ROUGE-1": np.mean(
+                        [rs["rouge1"].fmeasure for rs in rouge_scores]
+                    ),
+                    f"{name}_ROUGE-2": np.mean(
+                        [rs["rouge2"].fmeasure for rs in rouge_scores]
+                    ),
+                    f"{name}_ROUGE-L": np.mean(
+                        [rs["rougeL"].fmeasure for rs in rouge_scores]
+                    ),
+                }}
+            )

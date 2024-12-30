@@ -53,8 +53,8 @@ edit_bs: 1
 silent: False
 #max_epochs: 1
 max_iters: 50000
-log_interval: 200
-val_interval: 5000
+log_interval: 2
+val_interval: 2
 early_stop_patience: 30000
 early_stop_key: "loss/total_edit_val"
 eval_only: True
@@ -67,7 +67,7 @@ unlikelihood: True
 
 val_batch_size: 1
 accumulate_bs: 1
-val_steps: 1000
+val_steps: 2
 opt: Adam
 grad_clip: 100.
 

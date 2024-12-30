@@ -5,6 +5,7 @@ import shutil
 import tempfile
 import time
 
+import wandb
 from tqdm import tqdm
 import torch
 import copy
@@ -173,6 +174,11 @@ class BaseTrainerSmi:
             )
 
     def run(self):
+        if hasattr(self.config.args, 'wandb') and self.config.args.wandb:
+            wandb.init(project="moledit", config=self.config)
+            wandb.run.name = self.config.model_name
+        else:
+            wandb.init(mode='disabled')
         averager = RunningStatAverager("train")
         stopper = EarlyStopper(
             self.config.early_stop_patience, self.config.early_stop_key
@@ -354,6 +360,19 @@ class BaseTrainerSmi:
             LOG.info(f"Training {name} MORGAN: {np.mean(morgan_sim)}")
             LOG.info(f"Training {name} EXACT: {n_exact}")
             LOG.info(f"Training {name} BAD: {n_bad_mols}")
+            wandb.log(
+                {
+                    "train":
+                    {   
+                    f"{name}_BLEU": bleu,
+                    f"{name}_LEV": np.mean(levs),
+                    f"{name}_MACCS": np.mean(maccs_sim),
+                    f"{name}_RDK": np.mean(rdk_sim),
+                    f"{name}_MORGAN": np.mean(morgan_sim),
+                    f"{name}_EXACT": n_exact,
+                    f"{name}_BAD": n_bad_mols,
+                }}
+            )
         else:
             LOG.info(f"Validation {name} BLEU: {bleu}")
             LOG.info(f"Validation {name} LEV: {np.mean(levs)}")
@@ -362,3 +381,16 @@ class BaseTrainerSmi:
             LOG.info(f"Validation {name} MORGAN: {np.mean(morgan_sim)}")
             LOG.info(f"Validation {name} EXACT: {n_exact}")
             LOG.info(f"Validation {name} BAD: {n_bad_mols}")
+            wandb.log(
+                {
+                    "test":
+                    {   
+                    f"{name}_BLEU": bleu,
+                    f"{name}_LEV": np.mean(levs),
+                    f"{name}_MACCS": np.mean(maccs_sim),
+                    f"{name}_RDK": np.mean(rdk_sim),
+                    f"{name}_MORGAN": np.mean(morgan_sim),
+                    f"{name}_EXACT": n_exact,
+                    f"{name}_BAD": n_bad_mols,
+                }}
+            )

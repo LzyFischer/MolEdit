@@ -267,15 +267,15 @@ class SERAC(EditableModel):
             inputs = [cin + sep + clab + sep for cin, clab in zip(self.cache_inputs, self.cache_labels)]
         return inputs
 
-    def build_rep_input_tokens(self, args, idxs, generation=False):
+    def build_rep_input_tokens(self, inputs, idxs, generation=False):
+        inputs = inputs[0]
         if 'momu' in self.config.model_name.lower():
-            pdb.set_trace()
             if self.edit_mode == 'caption':
                 # caption
-                input_ids = args['structure']['SMILES']['input_ids']
+                input_ids = inputs['structure']['SMILES']['input_ids']
             else:
                 # generation
-                input_ids = args['text']['input_ids']
+                input_ids = inputs['text']['input_ids']
             test_inputs = self.replacement_tok.batch_decode(input_ids, skip_special_tokens=True)
         else:
             input_ids = kwargs["input_ids"]
@@ -287,27 +287,36 @@ class SERAC(EditableModel):
         
 
         rep_texts = [ctx + inp for ctx, inp in zip(selected_contexts, test_inputs)]
-        pdb.set_trace()
         rep_input_tokens = self.replacement_tok(rep_texts, return_tensors="pt", padding=True).to(self.config.device)
+        if self.edit_mode == 'caption':
+            # caption
+            rep_kwargs = {
+                "structure": inputs['structure'],
+                "text": rep_input_tokens
+            }
+        else:
+            # generation
+            rep_kwargs = {
+                "structure": inputs['structure'],
+                "text": rep_input_tokens
+            }
+            pdb.set_trace()
 
-        rep_kwargs = {
-            "input_ids": rep_input_tokens["input_ids"],
-            "attention_mask": rep_input_tokens["attention_mask"],
-        }
-
-        if not generation:
-            if 'labels' in kwargs.keys():
-                rep_kwargs["labels"] = kwargs["labels"]
+        #### we do not need labels since our model input does not require labels
+        # if not generation:
+        #     if 'labels' in kwargs.keys():
+        #         rep_kwargs["labels"] = kwargs["labels"]
 
         # if self.config.task in ["fc", "fnli"]:
         #     del rep_kwargs["labels"]
 
-        if hasattr(self.model, "name_or_path") and ("gpt" in self.model.name_or_path.lower() or "llama" in self.model.name_or_path.lower() or 'baihcuan' in self.model.name_or_path.lower()) and 'labels' in kwargs.keys():
+        ##
+        if hasattr(self.model, "name_or_path") and ("gpt" in self.model.name_or_path.lower() or "llama" in self.model.name_or_path.lower() or 'baihcuan' in self.model.name_or_path.lower()) and 'labels' in inputs.keys():
             # Add 'ignore' labels for the prepended cache inputs
-            pre = torch.full((kwargs["labels"].shape[0], rep_kwargs["input_ids"].shape[-1] - kwargs["labels"].shape[-1]), -100,
-                             device=kwargs["labels"].device)
+            pre = torch.full((inputs["labels"].shape[0], rep_kwargs["input_ids"].shape[-1] - inputs["labels"].shape[-1]), -100,
+                             device=inputs["labels"].device)
             rep_kwargs["labels"] = torch.cat((pre, kwargs["labels"]), dim=-1)
-        if 'labels' in kwargs.keys() and rep_kwargs["labels"].device != rep_kwargs['input_ids'].device:
+        if 'labels' in inputs.keys() and rep_kwargs["labels"].device != rep_kwargs['input_ids'].device:
             rep_kwargs["labels"] = rep_kwargs["labels"].to(rep_kwargs['input_ids'].device)
         return rep_kwargs
 
@@ -339,6 +348,7 @@ class SERAC(EditableModel):
         return self.model.decode_ids(mol, num_beams, max_length)
 
     def generate(self, *args, **kwargs):
+        pdb.set_trace()
         input_text = self.replacement_tok.batch_decode(kwargs["input_ids"], skip_special_tokens=True)
 
         assert len(args) == 0, "Should only pass named arguments to generate()"
@@ -362,10 +372,14 @@ class SERAC(EditableModel):
         return self.model.generate(*args, **kwargs)
 
     def forward(self, *inputs, return_logits_only=True, eps=torch.finfo(torch.float32).eps, pos_pairs=None, **kwargs):
+        """
+        1. inputs: the batched inputs for models (mol)
+        """
         grad_enabled = torch.is_grad_enabled()
         torch.set_grad_enabled(self.training)
 
         # need to do soft mixing of logits if we're doing supervised training or we've specifically requested it
+        self.config.supervised = True
         soft = (not self.config.supervised) or self.config.soft_weighting
         with torch.no_grad():
             if len(self.cache_inputs) == 0:
@@ -401,12 +415,21 @@ class SERAC(EditableModel):
         cls_sims, cls_idxs, cls_logits = self.run_classifier(*inputs, **kwargs)
         rep_cls_inputs = self.build_rep_input_tokens(inputs, cls_idxs)
         # rep_cls_inputs = self.build_rep_input_tokens(kwargs, cls_idxs)
-        if self.config.freeze_cntr:
-            rep_cls_logits = _logits(super().forward(**rep_cls_inputs))
+        if "molt5" in self.model.name_or_path.lower():
+            if self.config.freeze_cntr:
+                outputs = super().forward(rep_cls_inputs)
+                rep_cls_logits = _logits(outputs.logits)
+            else:
+                outputs = self.replacement(rep_cls_inputs)
+                rep_cls_logits = _logits(outputs.logits)
         else:
-            rep_cls_logits = _logits(self.replacement(**rep_cls_inputs))
+            if self.config.freeze_cntr:
+                rep_cls_logits = _logits(super().forward(**rep_cls_inputs))
+            else:
+                rep_cls_logits = _logits(self.replacement(**rep_cls_inputs))
 
         if pos_pairs is not None:
+            # what is pos_pair
             assert (pos_pairs[:, 0] == torch.arange(pos_pairs.shape[0], device=pos_pairs.device)).all()
             gold_idxs = pos_pairs[:, 1]
             rep_gold_inputs = self.build_rep_input_tokens(args, gold_idxs)
@@ -435,10 +458,11 @@ class SERAC(EditableModel):
         #         rep_cls_logits = rep_cls_logits[:, -kwargs["labels"].shape[-1]:, :]
 
         # Hard Code For evaluation
-
         if soft:
             if base_probs.size(1) != rep_cls_logits.size(1):
                 rep_cls_logits = rep_cls_logits[:, -base_probs.size(1):, :]
+                if base_probs.size(1) != rep_cls_logits.size(1):
+                    base_probs = base_probs[:, -rep_cls_logits.size(1):, :]
             rep_weight = cls_sims
             if rep_cls_logits.device != base_probs.device:
                 rep_cls_logits = rep_cls_logits.to(base_probs.device)
@@ -459,10 +483,14 @@ class SERAC(EditableModel):
                 mixture_logits[rep_idxs] = rep_cls_logits[rep_idxs]
 
         torch.set_grad_enabled(grad_enabled)
+        outputs.logits = mixture_logits
         if return_logits_only:
-            return mixture_logits
+            return outputs
         else:
             return mixture_logits, cls_logits, rep_gold_logits, stats
+
+
+
 
 class SERAC_MULTI(EditableModel):
     def __init__(self, model, config, model_constructor, classifier=None, classifier_tok=None,

@@ -1,5 +1,5 @@
 import sys 
-sys.path.append("/project/uvadm/zhenyu/project/OpenBioMed/open_biomed/easyeditor")
+sys.path.append("./open_biomed/easyeditor")
 
 from trainer import MEND
 from trainer import MENDR
