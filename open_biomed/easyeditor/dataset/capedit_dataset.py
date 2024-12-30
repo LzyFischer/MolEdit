@@ -17,7 +17,7 @@ from collections import OrderedDict
 from torch.nn.utils.rnn import pad_sequence
 
 import sys
-sys.path.append("/project/uvadm/zhenyu/project/OpenBioMed/open_biomed/easyeditor")
+sys.path.append("./open_biomed/easyeditor")
 
 from trainer.utils import dict_to
 import random
@@ -25,7 +25,7 @@ import transformers
 
 # add path to sys.path
 import sys
-sys.path.append("/project/uvadm/zhenyu/project/OpenBioMed/open_biomed")
+sys.path.append("./open_biomed")
 
 from feature.mol_featurizer_edit import MolMultiModalFeaturizerEdit
 from feature.text_featurizer_edit import TextTransformerTokFeaturizerEdit

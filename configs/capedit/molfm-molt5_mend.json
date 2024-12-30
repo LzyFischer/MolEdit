@@ -49,8 +49,7 @@
             "stop_grad": false
         },
         "text": {
-            "model_name_or_path":"laituan245/molt5-base-smiles2caption",
-            "stop_grad": false
+            "model_name_or_path":"laituan245/molt5-base-smiles2caption"
         }
     }
 }

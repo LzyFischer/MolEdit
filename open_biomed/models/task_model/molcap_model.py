@@ -5,6 +5,7 @@ from transformers.modeling_outputs import BaseModelOutput
 
 from models.multimodal.molt5 import MolT5
 from models import SUPPORTED_MOL_ENCODER
+import pdb
 
 from utils.mol_utils import convert_pyg_batch
 

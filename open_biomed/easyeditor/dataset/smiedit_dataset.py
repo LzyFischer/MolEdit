@@ -17,7 +17,7 @@ from collections import OrderedDict
 from torch.nn.utils.rnn import pad_sequence
 
 import sys
-sys.path.append("/project/uvadm/zhenyu/project/OpenBioMed/open_biomed/easyeditor")
+sys.path.append("./open_biomed/easyeditor")
 
 from trainer.utils import dict_to
 import random
@@ -25,7 +25,7 @@ import transformers
 
 # add path to sys.path
 import sys
-sys.path.append("/project/uvadm/zhenyu/project/OpenBioMed/open_biomed")
+sys.path.append("./open_biomed")
 
 from feature.mol_featurizer_edit import MolMultiModalFeaturizerEdit
 from feature.text_featurizer_edit import TextTransformerTokFeaturizerEdit
@@ -95,20 +95,34 @@ class CheBI_20_SmiEdit(Dataset, ABC):
             self.annotation = self.annotation[:size]  
         featurizer = MolMultiModalFeaturizerEdit(self.config)
         for i, record in enumerate(tqdm(self.annotation)):
-            if not valid_smiles(record['corrupted_SMILES']) or not valid_smiles(record['locality']['SMILES']):
+            if not valid_smiles(record['SMILES']) or not valid_smiles(record['locality']['SMILES']):
                 continue
-            mol = featurizer(record['SMILES'], skip=['text'])
+            
+            try: # outputs -> w2c
+                mol = featurizer(record['outputs'], skip=['text'])
+            except:
+                mol = featurizer(record['SMILES'], skip=['text'])
 
-            description = ''.join(record['description'].keys())
+            try: # corrupted -> c2w
+                mol_target = featurizer(record['corrupted_SMILES'], skip=['text'])
+            except:
+                mol_target = featurizer(record['SMILES'], skip=['text'])
+
+            try: # for text2smi the des is not separated
+                description = ''.join(record['description'].keys())
+            except:
+                description = record['description']
             text = featurizer(description, skip=['structure'])
-
-            mol_target = featurizer(record['corrupted_SMILES'], skip=['text'])
+            
             
             loc_mol = featurizer(record['locality']['SMILES'], skip=['text'])
             des_loc = ''.join(record['locality']['description'].keys())
             loc_text = featurizer(des_loc, skip=['structure'])
             
-            des_rpr = ''.join([list(expertise.keys())[0] for expertise in record['rephrased_description']])
+            try: # c2w
+                des_rpr = ''.join([list(expertise.keys())[0] for expertise in record['rephrased_description']])
+            except:
+                des_rpr = record['rephrased_description']
             rpr_text = featurizer(des_rpr, skip=['structure'])
 
             text = {

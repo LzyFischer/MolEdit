@@ -8,6 +8,11 @@ from models.molecule.gnn_graphmvp import GNNGraphMVP
 from models.multimodal.molfm.xbert import BertConfig, BertForMaskedLM
 from models.knowledge.transe import TransE
 
+import os
+os.environ["TOKENIZERS_PARALLELISM"] = "false"
+import sys
+import pdb
+
 from utils.mol_utils import convert_pyg_batch
 
 class MolFM(MolEncoder, TextEncoder):

@@ -1,6 +1,6 @@
 {
     "model": "MoMu-T5",
-    "edit_config_path": "hparams/MEND/momu.yaml",
+    "edit_config_path": "hparams/FT/momu.yaml",
     "data": {
         "mol": {
             "modality": ["structure", "text"],
@@ -38,8 +38,7 @@
             "projection_dim": 256,
             "use_num_layers": 6,
             "init_checkpoint": "./ckpts/fusion_ckpts/momu/MoMu-K.ckpt",
-            "param_key": "state_dict",
-            "stop_grad": false
+            "param_key": "state_dict"
         }
     }
 }
