@@ -1,4 +1,4 @@
-# The New Project
+# MolEdit
 
 ## Deadline
 - 12.30: Idea Formulation
@@ -99,7 +99,6 @@ self.config.args -> from argparsing
 ```
 ./OpenBioMed/open_biomed/easyeditor/trainer/algs/SERAC.py
 ```
-We can reference this website: https://github.com/zjunlp/EasyEdit/blob/main/easyeditor/trainer/algs/SERAC.py for original SERAC implementation, and <ins>./OpenBioMed/open_biomed/easyeditor/trainer/algs/MEND.py</ins> for adaption reference.
 
 
 
@@ -116,3 +115,7 @@ mostly for training hyper params setting, such as logging interval, and lr. Also
 mostly for model parameter setting
 #### 3. self.config.args
 not fully utilized right now, mostly for path definition, and device
+
+
+## TODO
+**Patrick:** Implement **SERAC** for **momu**. We can reference this website: https://github.com/zjunlp/EasyEdit/blob/main/easyeditor/trainer/algs/SERAC.py for original SERAC implementation, and <ins>./OpenBioMed/open_biomed/easyeditor/trainer/algs/MEND.py</ins> for adaption reference.
