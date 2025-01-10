@@ -5,3 +5,4 @@ from .serac_training_hparams import *
 from .serac_multimodal_training_hparams import *
 from .malmen_training_hparams import *
 from .mendr_multimodal_training_hparams import *
+from .ft_training_hparams import *

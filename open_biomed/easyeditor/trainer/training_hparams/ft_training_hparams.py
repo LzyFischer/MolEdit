@@ -1,69 +1,45 @@
 from dataclasses import dataclass
-import sys 
-sys.path.append("./open_biomed/easyeditor")
-from util.hparams import HyperParams
 from typing import Optional, Any, List
 import yaml
 
+from util.hparams import HyperParams
+
 
 @dataclass
-class KETrainingHparams(HyperParams):
-
-    # Model
-    model_name: str
-    model_class: str
-    tokenizer_class: str
-    tokenizer_name: str
-    inner_params: List[str]
-
-    archive: Any
-
+class FTHyperParams(HyperParams):
     # Method
-    alg: str
+    layers: List[int]
+    num_steps: int
     lr: float
-    edit_lr: float
-    lr_lr: float
-    seed: int
-    debug: bool
-    cedit: float
-    cloc: float
-    cbase: float
-    dropout: float
-    train_base: bool
-    no_grad_layers: Any
-
-    # Output
-
-    results_dir: str
-
-
-    # Train
-    device: str
-    batch_size: int
-    model_save_pt: int
-    silent: bool
+    weight_decay: float
+    kl_factor: float
+    norm_constraint: float
     log_interval: int
-    eval_log_interval:int
-    final_eval:bool
-    val_interval: int
-    early_stop_patience: int
-    early_stop_key: str
-    eval_only: bool
-    half: bool
-    save: bool
-    verbose: bool
 
-    val_batch_size: int
-    accumulate_bs: int
-    val_steps: int
-    opt: str
-    grad_clip: float
+    # Module templates
+    rewrite_module_tmp: str
+    layer_module_tmp: str
+    mlp_module_tmp: str
+    attn_module_tmp: str
+    ln_f_module: str
+    lm_head_module: str
+    device: int
+    alg_name: str
+    model_name: str
+    objective_optimization: str
 
-    max_epochs: Optional[int] = None
-    max_iters: Optional[int] = None
+    # Defaults
+    batch_size: int = 64
+    max_length: int = 40
+    model_parallel: bool = False
+
+    cfg: Any = None
+    args: Any = None
+
+    loc: str = None
 
     @classmethod
-    def from_hparams(cls, hparams_name_or_path: str):
+    def from_hparams(cls, hparams_name_or_path: str, cfg=None, args=None):
 
         if '.yaml' not in hparams_name_or_path:
             hparams_name_or_path = hparams_name_or_path + '.yaml'
@@ -72,6 +48,13 @@ class KETrainingHparams(HyperParams):
             config = yaml.safe_load(stream)
             config = super().construct_float_from_scientific_notation(config)
 
-        assert (config and config['alg'] == 'KE') or print(f'KETrainingHyperParams can not load from {hparams_name_or_path}, '
-                                                f'alg_name is {config["alg"]} ')
+        assert (config and config['alg_name'] == 'FT') or print(f'FTHyperParams can not load from {hparams_name_or_path}, '
+                                                f'alg_name is {config["alg_name"]} ')
+
+        if cfg is not None and args is not None:
+            config['args'] = args
+            config['cfg'] = cfg
+
+            # replace
+            config['device'] = int(config['args'].device.split(":")[-1])
         return cls(**config)

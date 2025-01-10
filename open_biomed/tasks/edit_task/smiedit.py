@@ -62,7 +62,7 @@ def add_arguments(parser):
 
 from easyeditor.trainer.training_hparams import MENDMultimodalTrainingHparams
 from easyeditor.trainer.training_hparams import MENDRMultimodalTrainingHparams
-from easyeditor.models.ft.ft_hparams import FTHyperParams
+from easyeditor.trainer.training_hparams import FTHyperParams
 
 
 EDIT_HPARAMS_DICT = {
