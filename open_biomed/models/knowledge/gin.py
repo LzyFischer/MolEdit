@@ -7,10 +7,8 @@ import random
 from torch_geometric.nn import GINConv, JumpingKnowledge
 
 from models.base_models import KnowledgeEncoder
-from models.protein.cnn import CNNGRU
 
 SUPPORTED_FEATURE_NETWORK = {
-    "cnn_gru": CNNGRU,
     "linear": lambda x: nn.Linear(x["input_dim"], x["output_dim"]),
 }
 
