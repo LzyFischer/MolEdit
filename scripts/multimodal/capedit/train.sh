@@ -9,7 +9,7 @@ mkdir ./ckpts/finetune_ckpts/capedit/${MODEL}
 
 python open_biomed/tasks/edit_task/capedit.py \
 --device ${DEVICE} \
---config_path ./configs/capedit/${MODEL}-molt5_ft.json \
+--config_path ./configs/capedit/${MODEL}-molt5_mend.json \
 --dataset chebi-20 \
 --dataset_path ./datasets/moledit/Wrong2Correct/caption \
 --output_path ./ckpts/finetune_ckpts/molcap/${MODEL}/checkpoint.pth \

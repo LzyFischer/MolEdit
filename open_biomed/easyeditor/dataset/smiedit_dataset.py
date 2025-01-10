@@ -34,49 +34,7 @@ from torch_geometric.data import Data, Batch
 
 import pdb
 
-# class CheBI_20_CapEdit(Dataset, ABC):
-#     def __init__(self, path, config, split):
-#         self.split = split
-#         super(CheBI_20_CapEdit, self).__init__(path, config)
-#         self.path = path
-#         self.config = config
-#         self._load_data()
-#         self._featurize()
-    
-#     def _featurize(self):
-#         """
-#         derive each item representation
-#         1. aggregate all the featurizers
-#         2. derive each item representation
-#         """
-#         featurizer = MolMultiModalFeaturizer(self.config)
-#         featurizer.set_mol2text_dict(self.smi2text)
-#         self.mols = [featurizer(smi) for smi in self.smiles]
-        
 
-#     def __getitem__(self, index):
-#         return self.mols[index]
-
-#     def __len__(self):
-#         return len(self.smiles)
-
-#     def _load_data(self):
-#         self.smiles = []
-#         self.texts = []
-#         with open(os.path.join(self.path, self.split + ".txt")) as f:
-#             reader = csv.DictReader(f, delimiter='\t', quoting=csv.QUOTE_NONE)
-#             for line in reader:
-#                 if valid_smiles(line["SMILES"]):
-#                     self.smiles.append(line["SMILES"])
-#                     self.texts.append(line["text"])
-#         self.smi2text = dict(zip(self.smiles, self.texts))
-#         if "additional_text" in self.config["modality"]:
-#             self.smi2addtext = dict(zip(self.smiles, self.texts))
-
-
-
-
-    
 class CheBI_20_SmiEdit(Dataset, ABC):
     def __init__(self, path: str, size:  typing.Optional[int] = None, config=None, *args, **kwargs):
         """

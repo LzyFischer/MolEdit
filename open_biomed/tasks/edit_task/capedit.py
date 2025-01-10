@@ -38,7 +38,7 @@ from utils import AverageMeter, ToDevice, MolCollator
 from easyeditor.trainer.training_hparams import MENDRMultimodalTrainingHparams
 from easyeditor.trainer.training_hparams import MENDMultimodalTrainingHparams
 from easyeditor.trainer.training_hparams import SERACMultimodalTrainingHparams
-from easyeditor.models.ft.ft_hparams import FTHyperParams
+from easyeditor.trainer.training_hparams import FTHyperParams
 
 EDIT_HPARAMS_DICT = {
     'MEND': MENDMultimodalTrainingHparams,
