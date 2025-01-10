@@ -120,7 +120,7 @@ def get_model(config):
     #     LOG.info("Loaded model initialization")
 
     if config.dropout is not None:
-        n_reset = 0
+        n_reset = 0 
         for m in model.modules():
             if isinstance(m, nn.Dropout):
                 m.p = config.dropout
