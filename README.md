@@ -81,27 +81,40 @@ timm
 <!-- ### Reproduce **MEND on MoMu** -->
 
 
+### Scripts
+1. **Train SmiEditing (Text2Smi)**
+```bash
+bash scripts/multimodal/smiedit/train.sh cuda:0
+```
+2. **Train CapEditing (Mol2Text)**
+```bash
+bash scripts/multimodal/capedit/train.sh cuda:0
+```
+
 ## FAQ
 1. **How to manage the configs?**
-   1. self.config
-   mostly for training hyper params setting, such as logging interval, and lr. Also contain device
-   2. self.config.cfg
-   mostly for model parameter setting
-   3. self.config.args
+   1. `self.config`
+   for training hyper params setting, such as logging interval, lr, device.
+   2. `self.config.cfg`
+   for model parameter setting
+   3. `self.config.args`
    not fully utilized right now, mostly for path definition, and device
 ```python
 self.config -> from easy editing hparams
 self.config.cfg -> from openbiomed configs
-self.config.args -> from argparsing
+self.config.args -> from argparse/scripts
 ```
 
-2. **Where to modify the SERAC model?**
+1. **Where to modify the SERAC model?**
 ```
 ./OpenBioMed/open_biomed/easyeditor/trainer/algs/SERAC.py
 ```
 
-
-
+1. **What is the debugging flow?**
+```python
+Scripts -> Task -> Task Model -> trainer -> BaseTrainer -> Editing Alg (Model/Training Flow)
+Scripts -> Task -> Dataset (Dataset Flow)
+```
 ## Note
 ### Here are three configs passing methods
 ```python
