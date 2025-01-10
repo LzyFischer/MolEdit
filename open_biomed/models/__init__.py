@@ -1,6 +1,4 @@
 from models.molecule import *
-from models.protein import *
-from models.cell import *
 from models.knowledge import *
 from models.text import *
 from models.multimodal import *
@@ -24,19 +22,6 @@ SUPPORTED_MOL_ENCODER = {
 SUPPORTED_MOL_DECODER = {
     "moflow": MoFlow,
     "molt5": MolT5
-}
-
-SUPPORTED_PROTEIN_ENCODER = {
-    "cnn": ProtCNN,
-    "cnn_gru": CNNGRU,
-    "mcnn": MCNN,
-    "pipr": CNNPIPR,
-    "prottrans": ProtTrans
-}
-
-SUPPORTED_CELL_ENCODER = {
-    "scbert": PerformerLM,
-    "celllm": PerformerLM_CellLM
 }
 
 SUPPORTED_TEXT_ENCODER = {
