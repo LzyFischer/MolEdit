@@ -82,6 +82,7 @@ timm
 
 
 ### Scripts
+Download the ckpts for the base model first in https://myuva-my.sharepoint.com/:u:/g/personal/vjd5zr_virginia_edu/EbKuFgWc3ktHmMw-Gf_oBHsByWS7qAQi39JEQoN0Q1GwMw?e=DLwRlU.
 1. **Train SmiEditing (Text2Smi)**
 ```bash
 bash scripts/multimodal/smiedit/train.sh cuda:0

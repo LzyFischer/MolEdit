@@ -26,7 +26,7 @@ from rouge_score import rouge_scorer
 LOG = logging.getLogger(__name__)
 
 
-class MultimodalTrainer(BaseTrainerCap):
+class CapEditTrainer(BaseTrainerCap):
     def __init__(self, config, train_set: Dataset, val_set: Dataset):
         super().__init__(config, train_set, val_set)
 

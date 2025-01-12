@@ -29,7 +29,7 @@ from copy import deepcopy
 from easyeditor.trainer.losses import kl_loc_loss
 from easyeditor.dataset.capedit_dataset import SUPPORTED_CAPEDIT_DATASET
 from models.multimodal.text2mol import Text2MolMLP
-from models.edit.multimodal_trainer import MultimodalTrainer
+from easyeditor.trainer.capedit_trainer import CapEditTrainer
 from tasks.edit_task.util_edit import train_molcap
 
 from utils import AverageMeter, ToDevice, MolCollator
@@ -129,7 +129,7 @@ if __name__ == "__main__":
         
     else:
         if args.mode == "train":        
-            trainer = MultimodalTrainer(
+            trainer = CapEditTrainer(
                 config=training_hparams,
                 train_set=train_dataset,
                 val_set=eval_dataset
@@ -138,7 +138,7 @@ if __name__ == "__main__":
             trainer.run()
         else:
             # evalulate the knowlege editing model with val
-            trainer = MultimodalTrainer(
+            trainer = CapEditTrainer(
                 config=training_hparams,
                 train_set=eval_dataset,
                 val_set=eval_dataset
