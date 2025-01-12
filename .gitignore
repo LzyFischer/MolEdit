@@ -16,6 +16,7 @@ hugging_cache
 *.txt
 !requirements.txt
 *.pth
+*.zip
 
 
 

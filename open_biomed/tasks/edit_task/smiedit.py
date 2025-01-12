@@ -23,8 +23,7 @@ from rouge_score import rouge_scorer
 
 from easyeditor.dataset.smiedit_dataset import SUPPORTED_SMIEDIT_DATASET
 from models.multimodal.text2mol import Text2MolMLP
-from models.edit.multimodal_trainer import MultimodalTrainer
-from models.edit.smiedit_trainer import SmiEditTrainer
+from easyeditor.trainer.capedit_trainer import SmiEditTrainer
 
 from models.multimodal.text2mol import Text2MolMLP
 from models.task_model.text2smi_model import Text2SMILESModel

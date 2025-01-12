@@ -47,10 +47,10 @@ class SERAC(EditableModel):
             self.classifier, self.classifier_tok = classifier, classifier_tok
 
         if replacement is None: # use the new model to replace the old model, if it's for my model ,I don't need to replace the whole model, just train a gating function?
-            self.replacement_tok = getattr(transformers, config.tokenizer_class).from_pretrained(config.small_name, cache_dir='./hugging_cache')
+            self.replacement_tok = getattr(transformers, config.tokenizer_class).from_pretrained(config.small_name, cache_dir='./hugging_cache') # initialize tokenizer
             self.replacement_tok.pad_token_id = self.replacement_tok.eos_token_id
             self.replacement_tok.padding_side = 'left'
-            if self.config.freeze_cntr:
+            if self.config.freeze_cntr: # if the counterfactual model should be frozen, then freeze_cntr (train scope classifier)
                 self.replacement = None
             else:
                 if config.model_class == "BertClassifier":
@@ -67,11 +67,11 @@ class SERAC(EditableModel):
             assert isinstance(replacement_tok, transformers.PreTrainedTokenizerBase), "Rep tok is {type(replacement_tok)}!"
             self.replacement, self.replacement_tok = replacement, replacement_tok
 
-        if self.config.cross_attend:
+        if self.config.cross_attend: # why cross attend? where to use the scale
             self.scale = None
         else:
             if scale is None:
-                self.register_buffer("scale", torch.tensor(1.0))
+                self.register_buffer("scale", torch.tensor(1.0)) # does not update during training
             else:
                 self.scale = scale
 
@@ -91,7 +91,7 @@ class SERAC(EditableModel):
         model_keys = self.model.state_dict(prefix=prefix, keep_vars=keep_vars).keys()  # Remove model params
         for k in model_keys:
             del state_dict[f"model.{k}"]
-        if self.config.freeze_cntr:
+        if self.config.freeze_cntr: # why not still none? freeze的时候, don't save the replacement dict
             cntr_keys = self.replacement.state_dict().keys()
             for k in cntr_keys:
                 del state_dict[f"replacement.{k}"]
@@ -126,45 +126,45 @@ class SERAC(EditableModel):
     def outer_parameters(self, grouped=False):
         if self.config.freeze is not None:
             modlist = None
-            for m in self.classifier.modules():
-                if isinstance(m, torch.nn.ModuleList):
+            for m in self.classifier.modules(): # scope classifier
+                if isinstance(m, torch.nn.ModuleList): # find then quit? only one?
                     modlist = m
                     break
-            model_params = list(modlist[-self.config.freeze:].parameters())
+            model_params = list(modlist[-self.config.freeze:].parameters()) # freeze 部分参数？
         else:
             model_params = list(self.classifier.parameters())
 
         if self.config.freeze is not None:
             cls = self.classifier
-            if hasattr(cls, "classifier"):
+            if hasattr(cls, "classifier"): # ensure key classifier components are included in training
                 model_params.extend(cls.classifier.parameters())
             if hasattr(cls, "pre_classifier"):
                 model_params.extend(cls.pre_classifier.parameters())
 
         if not self.config.freeze_cntr:
-            model_params.extend(list(self.replacement.parameters()))
+            model_params.extend(list(self.replacement.parameters())) # replacement is also trainable
 
         extra_params = []
         if grouped:
             return [
                 dict(params=model_params, lr=self.config.lr),
-                dict(params=extra_params, lr=self.config.lr_lr)
+                dict(params=extra_params, lr=self.config.lr_lr) # could add more in the future?
             ]
         else:
             return model_params + extra_params
 
     def edit(self, batch, condition=None, detach_history=False):
-        def detokenize(toks, tok):
+        def detokenize(toks, tok): # get text
             tokens = toks.masked_fill(toks == -100, tok.pad_token_id)
             return tok.batch_decode(tokens, skip_special_tokens=True)
 
         inputs = detokenize(batch["input_ids"], self.replacement_tok)
-        if "bert" in self.config.model_name.lower():
-            labels = ["" for _ in batch["labels"]]
+        if "bert" in self.config.model_name.lower(): # not decoder-model 
+            labels = ["" for _ in batch["labels"]] 
         else:
-            labels = detokenize(batch["labels"], self.replacement_tok)
+            labels = detokenize(batch["labels"], self.replacement_tok) # labels are the text as well
 
-        cache_inputs = self.cache_inputs + inputs
+        cache_inputs = self.cache_inputs + inputs # here only put the new edit into the cache inputs and cache labels
         cache_labels = self.cache_labels + labels
 
         new_model = SERAC(self.model, self.config, self.model_constructor, self.classifier, self.classifier_tok,
@@ -176,7 +176,7 @@ class SERAC(EditableModel):
         return self.last_stats
 
     def embedding_logsim_matrix(self, cls_ctxs, test_input_text):
-        cls_ctx_input = self.classifier_tok(cls_ctxs, return_tensors="pt", max_length=512, truncation=True,padding=True).to(self.config.device)
+        cls_ctx_input = self.classifier_tok(cls_ctxs, return_tensors="pt", max_length=512, truncation=True,padding=True).to(self.config.device) # tokenizer, this embeddings are only from classifiers, not the original models
         cls_main_input = self.classifier_tok(test_input_text, return_tensors="pt",max_length=512,  truncation=True,padding=True).to(self.config.device)
         if 'bert' in self.config.cls_name:
             # bert or distilbert
@@ -186,15 +186,15 @@ class SERAC(EditableModel):
             # sentence-transformers model
             ctx_embeds = self.classifier(**cls_ctx_input).pooler_output.unsqueeze(1)
             main_embeds = self.classifier(**cls_main_input).pooler_output.unsqueeze(1)
-        ctx_embeds = ctx_embeds.view(ctx_embeds.shape[0], self.config.dist_heads, -1)
+        ctx_embeds = ctx_embeds.view(ctx_embeds.shape[0], self.config.dist_heads, -1) # distance head?
         main_embeds = main_embeds.view(main_embeds.shape[0], self.config.dist_heads, -1)
-        if self.config.bound_embeds:
+        if self.config.bound_embeds: # normalization 
             ctx_embeds = ctx_embeds.tanh()
             main_embeds = main_embeds.tanh()
 
         if self.config.cos:
             cos = (ctx_embeds[None] * main_embeds[:, None]).sum(-1) / (ctx_embeds[None].norm(2, -1) * main_embeds[:, None].norm(2, -1))
-            dists = 1 - cos
+            dists = 1 - cos # distance
         else:
             dists = (ctx_embeds[None] - main_embeds[:, None]).norm(2, -1)
             if self.config.square:
@@ -210,7 +210,7 @@ class SERAC(EditableModel):
     def crossattend_logsim_matrix(self, cls_ctxs, test_input_texts):
         batch = [ctx + self.classifier_tok.sep_token + test for test in test_input_texts for ctx in cls_ctxs]
         batch_toks = self.classifier_tok(batch, return_tensors="pt", padding=True).to(self.config.device)
-        batch_logsims = self.classifier(**batch_toks).logits.log_softmax(-1)[:, 0]
+        batch_logsims = self.classifier(**batch_toks).logits.log_softmax(-1)[:, 0] # crossattend on the tokens
         logsim_matrix = batch_logsims.view(len(test_input_texts), len(cls_ctxs))
 
         return logsim_matrix
@@ -222,7 +222,7 @@ class SERAC(EditableModel):
             ctxs = [cin + sep for cin in self.cache_inputs]
         else:
             ctxs = [cin + sep + clab + sep for cin, clab in zip(self.cache_inputs, self.cache_labels)]
-        return ctxs
+        return ctxs # why build all in one sentence?
 
     def build_cls_cache_inputs(self):
         sep = self.classifier_tok.sep_token
@@ -234,26 +234,26 @@ class SERAC(EditableModel):
         return inputs
 
     def build_rep_input_tokens(self, kwargs, idxs, generation=False):
-        assert len(idxs) == len(kwargs["input_ids"]), "Need one cache idx for each test input"
+        assert len(idxs) == len(kwargs["input_ids"]), "Need one cache idx for each test input" # idxs是什么？这个是scope classifier之后的
         cache_contexts = self.build_rep_cache_contexts()
-        selected_contexts = [cache_contexts[idx.item()] for idx in idxs]
+        selected_contexts = [cache_contexts[idx.item()] for idx in idxs] 
         test_inputs = self.replacement_tok.batch_decode(kwargs["input_ids"], skip_special_tokens=True)
-        rep_texts = [ctx + inp for ctx, inp in zip(selected_contexts, test_inputs)]
-        rep_input_tokens = self.replacement_tok(rep_texts, return_tensors="pt", padding=True).to(self.config.device)
+        rep_texts = [ctx + inp for ctx, inp in zip(selected_contexts, test_inputs)] # 把context作为输入，使用incontext learning？
+        rep_input_tokens = self.replacement_tok(rep_texts, return_tensors="pt", padding=True).to(self.config.device) # 那为什么还有一个replacement model？
 
         rep_kwargs = {
             "input_ids": rep_input_tokens["input_ids"],
             "attention_mask": rep_input_tokens["attention_mask"],
         }
 
-        if not generation:
+        if not generation: # training mode
             if 'labels' in kwargs.keys():
                 rep_kwargs["labels"] = kwargs["labels"]
 
         # if self.config.task in ["fc", "fnli"]:
         #     del rep_kwargs["labels"]
 
-        if hasattr(self.model, "name_or_path") and ("gpt" in self.model.name_or_path.lower() or "llama" in self.model.name_or_path.lower() or 'baihcuan' in self.model.name_or_path.lower()) and 'labels' in kwargs.keys():
+        if hasattr(self.model, "name_or_path") and ("gpt" in self.model.name_or_path.lower() or "llama" in self.model.name_or_path.lower() or 'baihcuan' in self.model.name_or_path.lower()) and 'labels' in kwargs.keys(): # 自回归模型，我这里用不到
             # Add 'ignore' labels for the prepended cache inputs
             pre = torch.full((kwargs["labels"].shape[0], rep_kwargs["input_ids"].shape[-1] - kwargs["labels"].shape[-1]), -100,
                              device=kwargs["labels"].device)
@@ -262,7 +262,7 @@ class SERAC(EditableModel):
             rep_kwargs["labels"] = rep_kwargs["labels"].to(rep_kwargs['input_ids'].device)
         return rep_kwargs
 
-    def run_classifier(self, *inputs, **kwargs):
+    def run_classifier(self, *inputs, **kwargs): # 这里是train classifier，和使用classifier
         cache_inputs = self.build_cls_cache_inputs()
         test_inputs = self.replacement_tok.batch_decode(kwargs["input_ids"], skip_special_tokens=True)
 
@@ -286,7 +286,7 @@ class SERAC(EditableModel):
             assert cls_sims.numel() == 1
             print(f"Cache score: {cls_sims.item()} " + ("[MISS]" if cls_sims.item() < 0.5 else "[HIT]"))
             if cls_sims.item() > 0.5:
-                rep_input = self.build_rep_input_tokens(kwargs, cls_idxs, generation=True)
+                rep_input = self.build_rep_input_tokens(kwargs, cls_idxs, generation=True) # 这里要把 context的信息放进去，我有context嘛？我这里不能用context，因为是multimodal
                 kwargs["input_ids"] = rep_input["input_ids"]
                 kwargs["attention_mask"] = rep_input["attention_mask"]
                 rep_input_text = self.replacement_tok.decode(rep_input["input_ids"][0])
@@ -420,7 +420,7 @@ class SERAC_MULTI(EditableModel):
         else:
             assert isinstance(classifier, torch.nn.Module), f"Classifier is a {type(classifier)}!"
             assert isinstance(classifier_tok, transformers.PreTrainedTokenizerBase), f"Classifier tok is {type(classifier_tok)}!"
-            self.classifier, self.classifier_tok = classifier, classifier_tok
+            self.classifier, self.classifier_tok = classifier, classifier_tok # which we only need to get the embedding
 
         if replacement is None:
             if config.model_name == "minigpt4":
@@ -428,7 +428,7 @@ class SERAC_MULTI(EditableModel):
                 self.replacement_tok.pad_token = self.replacement_tok.eos_token
             else:
                 self.replacement_tok = transformers.AutoTokenizer.from_pretrained(config.small_name)
-            if self.config.freeze_cntr:
+            if self.config.freeze_cntr: # 直接通过context提供edit结果信息，这里是语言模型输入和输出都是同一个模型
                 self.replacement = None
             else:
                 if config.model_class == "BertClassifier":
@@ -464,7 +464,7 @@ class SERAC_MULTI(EditableModel):
                 self.register_buffer("scale", torch.tensor(1.0))
             else:
                 self.scale = scale
-        self.language_projection = torch.nn.Linear(self.model.Qformer.config.hidden_size, self.replacement.config.hidden_size)
+        self.language_projection = torch.nn.Linear(self.model.Qformer.config.hidden_size, self.replacement.config.hidden_size) # image2text
         if cache_inputs is None:
             self.cache_inputs = []
             self.cache_labels = []
@@ -556,7 +556,7 @@ class SERAC_MULTI(EditableModel):
             tokens = toks.masked_fill(toks == -100, tok.pad_token_id)
             return tok.batch_decode(tokens, skip_special_tokens=True)
         if self.config.model_name == "minigpt4" or self.config.model_name == "blip2":
-            inputs = batch["text_input"]
+            inputs = batch["text_input"] # where is image input?
         else:
             inputs = detokenize(batch["input_ids"], self.replacement_tok)
         if "bert" in self.config.name:
@@ -748,7 +748,7 @@ class SERAC_MULTI(EditableModel):
             rep_cls_inputs = self.build_rep_input_tokens(inputs[0], cls_idxs)
         else:
             rep_cls_inputs = self.build_rep_input_tokens(kwargs, cls_idxs)
-        if self.config.freeze_cntr:
+        if self.config.freeze_cntr: # 仅仅根据incontext learning输入
             rep_cls_logits = super().forward(**rep_cls_inputs)
         else:
             if self.config.model_name == "blip2":
@@ -778,7 +778,7 @@ class SERAC_MULTI(EditableModel):
                     )
                     # query_output = query_output[0] 
                     self.language_projection = self.language_projection.to(query_output.last_hidden_state.device)
-                    inputs_opt = self.language_projection(query_output.last_hidden_state)
+                    inputs_opt = self.language_projection(query_output.last_hidden_state) # image intermediate
                     atts_opt = torch.ones(
                         inputs_opt.size()[:-1], dtype=torch.long, device=image.device
                     )  
@@ -792,7 +792,7 @@ class SERAC_MULTI(EditableModel):
                     targets = torch.cat([empty_targets, targets], dim=1)
 
                     inputs_embeds = self.replacement.model.decoder.embed_tokens(opt_tokens["input_ids"])
-                    inputs_embeds = torch.cat([inputs_opt, inputs_embeds], dim=1)
+                    inputs_embeds = torch.cat([inputs_opt, inputs_embeds], dim=1) # image + question
                     attention_mask = torch.cat([atts_opt, opt_tokens["attention_mask"]], dim=1)                    
                     
                     rep_cls_outputs = self.replacement(
@@ -800,7 +800,7 @@ class SERAC_MULTI(EditableModel):
                         attention_mask=attention_mask,
                         return_dict=True,
                         labels=targets,
-                    )
+                    ) # 后面完全是语言部分了
                     rep_cls_logits = rep_cls_outputs.logits
                 else:
                     rep_cls_outputs = self.replacement(**rep_cls_inputs)
@@ -891,9 +891,9 @@ class SERAC_MULTI(EditableModel):
             else:
                 mixture_logits = ((1 - rep_weight) * base_probs + rep_weight * rep_cls_logits.sigmoid() + eps).log()
         else:
-            if base_logits.size(1) != rep_cls_logits.size(1):
+            if base_logits.size(1) != rep_cls_logits.size(1): # the original model and the replacement model comparison
                 rep_cls_logits = rep_cls_logits[:, -base_logits.size(1):, :]
-            rep_idxs = torch.where(cls_sims > 0.5)[0]
+            rep_idxs = torch.where(cls_sims > 0.5)[0] #> 0.5
             mixture_logits = base_logits
             if rep_idxs.numel() > 0:
                 if rep_cls_logits.device != mixture_logits.device:
