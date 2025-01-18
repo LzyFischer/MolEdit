@@ -2,6 +2,7 @@ import logging
 logger = logging.getLogger(__name__)
 import torch
 from transformers import BertTokenizerFast
+from accelerate import Accelerator
 
 from nltk.translate.bleu_score import corpus_bleu
 from nltk.translate.meteor_score import meteor_score
@@ -244,6 +245,10 @@ def train_text2smi(train_loader, model, config, device):
     args = config.args
     requires_grad = []
     for k, v in model.named_parameters():
+        if '10' in k:
+            v.requires_grad = True
+        else:
+            v.requires_grad = False
         if v.requires_grad:
             requires_grad.append(k)
     logger.debug("parameters requires grad: %s" % (" ".join(requires_grad)))
@@ -255,6 +260,7 @@ def train_text2smi(train_loader, model, config, device):
     T5tokenizer = T5Tokenizer.from_pretrained(config.cfg['network']['smiles']['model_name_or_path'], max_length=512)
 
     optimizer = torch.optim.Adam([p for p in model.parameters() if p.requires_grad], lr=args.lr, weight_decay=args.weight_decay)
+
 
     running_loss = AverageMeter()
     step = 0
@@ -285,7 +291,7 @@ def train_text2smi(train_loader, model, config, device):
             optimizer.step()
 
             sample_freq = 0.01
-            if (epoch + 1) % config.log_interval == 0 and i % (1 / sample_freq) == 0:
+            if (epoch + 1) % config.log_interval == 0:
                 post_batch_ids = mol["edit_inner"]["text"]["input_ids"]
                 base_ids = original_model.decode_ids(mol["loc"], num_beams=1, max_length=512)
                 post_edit_ids = model.decode_ids(mol["edit_inner"], num_beams=1, max_length=512)
@@ -304,6 +310,9 @@ def train_text2smi(train_loader, model, config, device):
                 all_post_base_outputs += post_base_outputs
                 all_gt_outputs += gt_outputs
                 all_post_rpr_outputs += post_rpr_outputs
+                all_edit_outputs = None
+                all_rpr_outputs = None
+                evaluate_smi(all_edit_outputs, all_gt_outputs, all_base_outputs, all_post_edit_outputs, all_post_base_outputs, all_rpr_outputs, all_post_rpr_outputs, config.args)
 
             running_loss.update(loss.detach().cpu().item())
             step += 1

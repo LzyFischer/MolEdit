@@ -133,7 +133,9 @@ def get_model(config):
         LOG.info(f"Loading model initialization from {config.args.output_path}")
         if config.args.config_path.split('/')[2] == 'smiedit':
             state_dict = torch.load(config.args.output_path, map_location=config.args.device)['model_state_dict']
-            model.load_state_dict(state_dict)
+            missing_keys, unexpected_keys = model.load_state_dict(state_dict, strict=False)
+            all_missing_are_lora = all("lora" in key.lower() for key in missing_keys)
+            assert all_missing_are_lora is True
         elif config.args.config_path.split('/')[2] == 'capedit':
             try:
                 state_dict = torch.load(config.cfg['network']['graph']['init_checkpoint'], map_location=config.args.device)['state_dict']

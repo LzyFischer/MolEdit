@@ -164,6 +164,76 @@ def load_tf_weights_in_bert(model, config, tf_checkpoint_path):
         pointer.data = torch.from_numpy(array)
     return model
 
+class LoRALayer(nn.Module):
+    def __init__(self, in_features, out_features, rank=8, alpha=16):
+        super().__init__()
+        self.scaling = alpha / rank
+        num_experts = 4
+        self.num_experts = num_experts
+        self.top_k = 1
+
+        self.lora_A = nn.ModuleList([nn.Linear(in_features, rank, bias=False) for _ in range(num_experts)])
+        self.lora_B = nn.ModuleList([nn.Linear(rank, out_features, bias=False) for _ in range(num_experts)])
+
+        for i in range(num_experts):
+            # nn.init.kaiming_uniform_(self.lora_A[i].weight, a=math.sqrt(5))
+            nn.init.zeros_(self.lora_A[i].weight)
+            nn.init.zeros_(self.lora_B[i].weight)
+
+        # Gating mechanism: Learnable weights for expert selection
+        self.gate = nn.Linear(in_features, num_experts, bias=False)
+
+        self.out_features = out_features
+
+    def forward(self, x, seg_ids=None, switches=None):
+        batch_size, seq_length, _ = x.shape
+        moe_output = torch.zeros(batch_size, seq_length, self.out_features, device=x.device)
+        pdb.set_trace()
+        if seg_ids is None:
+            raise ValueError("seg_ids must be provided for segment-based MoE!")
+
+        # Step 1: Identify unique segments per sample
+        for batch_idx in range(batch_size):
+            unique_segs = torch.unique(seg_ids[batch_idx])
+            
+            for seg_id in unique_segs:
+                if seg_id == -1:  # Ignore padding
+                    continue
+                
+                # Step 2: Get tokens belonging to this segment
+                mask = seg_ids[batch_idx] == seg_id  # [seq_length]
+                segment_representations = x[batch_idx][mask].mean(dim=0, keepdim=True)  # Aggregate representation
+
+                # Step 3: Compute expert selection via gating
+                gating_logits = self.gate(segment_representations)  # [1, num_experts]
+                gating_weights = F.softmax(gating_logits, dim=-1)  # [1, num_experts]
+
+                # Step 4: Select `top_k` experts for this segment
+                top_k_weights, top_k_indices = torch.topk(gating_weights, self.top_k, dim=-1)  # [1, top_k]
+
+                # Step 5: Apply MoE-LoRA transformation using selected experts
+                segment_output = torch.zeros(x[batch_idx][mask].shape[0], self.out_features, device=x.device)  # [seq_length, out_features]
+                for i in range(self.top_k):
+                    expert_idx = top_k_indices[:, i].item()  # Get expert index
+                    expert_weight = top_k_weights[:, i].item()  # Get weight
+
+                    # Apply expert transformation
+                    try:
+                        segment_output += expert_weight * self.lora_B[expert_idx](self.lora_A[expert_idx](x[batch_idx][mask])) * self.scaling
+                    except:
+                        pdb.set_trace()
+                # Assign computed values back
+                moe_output[batch_idx][mask] = segment_output
+
+        # Step 6: Apply switches (if provided)
+        if switches is not None:
+            switches = -switches  # -1 = Use MoE, 0 = Skip
+            switches = switches.view(batch_size, 1, 1)
+            moe_output = moe_output * switches
+            
+        return moe_output
+
+
 
 class BertEmbeddings(nn.Module):
     """Construct the embeddings from word, position and token_type embeddings."""
@@ -412,36 +482,53 @@ class BertAttention(nn.Module):
 
 
 class BertIntermediate(nn.Module):
-    def __init__(self, config):
+    def __init__(self, config, lora_layer=False):
         super().__init__()
         self.dense = nn.Linear(config.hidden_size, config.intermediate_size)
         if isinstance(config.hidden_act, str):
             self.intermediate_act_fn = ACT2FN[config.hidden_act]
         else:
             self.intermediate_act_fn = config.hidden_act
+        self.lora_layer = lora_layer
 
-    def forward(self, hidden_states):
+    def forward(self, hidden_states, seg_ids=None, switches=None):
         hidden_states = self.dense(hidden_states)
-        hidden_states = self.intermediate_act_fn(hidden_states)
+        output = self.intermediate_act_fn(hidden_states)
+        if self.lora_layer:
+            hidden_states = output + self.lora_dense(hidden_states, seg_ids=seg_ids, switches=switches)
+        else:
+            hidden_states = output
         return hidden_states
 
 
 class BertOutput(nn.Module):
-    def __init__(self, config):
+    def __init__(self, config, lora_layer=False):
         super().__init__()
         self.dense = nn.Linear(config.intermediate_size, config.hidden_size)
         self.LayerNorm = nn.LayerNorm(config.hidden_size, eps=config.layer_norm_eps)
         self.dropout = nn.Dropout(config.hidden_dropout_prob)
+        if lora_layer:
+            self.lora_dense = LoRALayer(config.intermediate_size, config.hidden_size)
+        self.lora_layer=lora_layer
 
-    def forward(self, hidden_states, input_tensor):
-        hidden_states = self.dense(hidden_states)
+    def forward(self, hidden_states: torch.Tensor, input_tensor: torch.Tensor, seg_ids=None, switches=None) -> torch.Tensor:
+        """
+        This code snippet defines a part of a neural network module, specifically a method within a class that processes hidden states in a transformer-based model. The method applies a dense layer to the hidden states and conditionally adds the output from a low-rank adaptation (LoRA) layer if it is present. It then applies dropout and layer normalization to the resulting hidden states, adding the original input tensor before normalization. The final processed hidden states are returned.
+        
+        The `BertLayer` class is also defined, which inherits from `nn.Module`. It initializes with a configuration object and a layer number, storing the configuration for later use.
+        """
+        output = self.dense(hidden_states)
+        if self.lora_layer:
+            hidden_states = output + self.lora_dense(hidden_states, seg_ids=seg_ids, switches=switches)
+        else:
+            hidden_states = output
         hidden_states = self.dropout(hidden_states)
         hidden_states = self.LayerNorm(hidden_states + input_tensor)
         return hidden_states
 
 
 class BertLayer(nn.Module):
-    def __init__(self, config, layer_num):
+    def __init__(self, config, layer_num, lora_layer=False):
         super().__init__()
         self.config = config
         self.chunk_size_feed_forward = config.chunk_size_feed_forward
@@ -453,8 +540,8 @@ class BertLayer(nn.Module):
         if self.has_cross_attention:          
             self.layer_num = layer_num                
             self.crossattention = BertAttention(config, is_cross_attention=True)
-        self.intermediate = BertIntermediate(config)
-        self.output = BertOutput(config)
+        self.intermediate = BertIntermediate(config, lora_layer=lora_layer)
+        self.output = BertOutput(config, lora_layer=lora_layer)
 
     def forward(
         self,
@@ -465,6 +552,8 @@ class BertLayer(nn.Module):
         encoder_attention_mask=None,
         past_key_value=None,
         output_attentions=False,
+        seg_ids=None,
+        switches=None
     ):
         # decoder uni-directional self-attention cached key/values tuple is at positions 1,2
         self_attn_past_key_value = past_key_value[:2] if past_key_value is not None else None
@@ -506,18 +595,16 @@ class BertLayer(nn.Module):
                 )
                 attention_output = cross_attention_outputs[0]
                 outputs = outputs + cross_attention_outputs[1:-1]  # add cross attentions if we output attention weights                               
-        layer_output = apply_chunking_to_forward(
-            self.feed_forward_chunk, self.chunk_size_feed_forward, self.seq_len_dim, attention_output
-        )
+        layer_output = self.feed_forward_chunk(attention_output, seg_ids=seg_ids, switches=switches)
         outputs = (layer_output,) + outputs
 
         outputs = outputs + (present_key_value,)
 
         return outputs
 
-    def feed_forward_chunk(self, attention_output):
-        intermediate_output = self.intermediate(attention_output)
-        layer_output = self.output(intermediate_output, attention_output)
+    def feed_forward_chunk(self, attention_output, seg_ids=None, switches=False):
+        intermediate_output = self.intermediate(attention_output, seg_ids=seg_ids, switches=switches)
+        layer_output = self.output(intermediate_output, attention_output, seg_ids=seg_ids, switches=switches)
         return layer_output
 
 
@@ -525,7 +612,16 @@ class BertEncoder(nn.Module):
     def __init__(self, config):
         super().__init__()
         self.config = config
-        self.layer = nn.ModuleList([BertLayer(config,i) for i in range(config.num_hidden_layers)])
+        if not hasattr(config, "lora_layer") or config.lora_layer is None:
+            config.lora_layer = config.num_hidden_layers
+
+        # Initialize layers with or without LoRA
+        self.layer = nn.ModuleList([
+            BertLayer(config, i, lora_layer=config.lora_layer == i) for i in range(config.num_hidden_layers)
+        ])
+
+        # self.layer = nn.ModuleList([BertLayer(config) for _ in range(config.num_hidden_layers)])
+        self.gradient_checkpointing = False
 
     def forward(
         self,
@@ -540,6 +636,8 @@ class BertEncoder(nn.Module):
         output_hidden_states=False,
         return_dict=True,
         mode='multi_modal',
+        seg_ids=None,
+        switches=None
     ):
         all_hidden_states = () if output_hidden_states else None
         all_self_attentions = () if output_attentions else None
@@ -600,6 +698,8 @@ class BertEncoder(nn.Module):
                     encoder_attention_mask,
                     past_key_value,
                     output_attentions,
+                    seg_ids=seg_ids,
+                    switches=switches
                 )
 
             hidden_states = layer_outputs[0]
@@ -959,6 +1059,8 @@ class BertModel(BertPreTrainedModel):
         return_dict=None,
         is_decoder=False,
         mode='multi_modal',
+        seg_ids=None,
+        switches=None
     ):
         r"""
         encoder_hidden_states  (:obj:`torch.FloatTensor` of shape :obj:`(batch_size, sequence_length, hidden_size)`, `optional`):
@@ -1068,6 +1170,8 @@ class BertModel(BertPreTrainedModel):
             output_hidden_states=output_hidden_states,
             return_dict=return_dict,
             mode=mode,
+            seg_ids=seg_ids,
+            switches=switches
         )
         sequence_output = encoder_outputs[0]
         pooled_output = self.pooler(sequence_output) if self.pooler is not None else None
@@ -1389,6 +1493,8 @@ class BertForMaskedLM(BertPreTrainedModel):
         soft_labels=None,
         alpha=0,
         return_logits=False,
+        seg_ids=None,
+        switches=None
     ):
         r"""
         labels (:obj:`torch.LongTensor` of shape :obj:`(batch_size, sequence_length)`, `optional`):
@@ -1414,6 +1520,8 @@ class BertForMaskedLM(BertPreTrainedModel):
             return_dict=return_dict,
             is_decoder=is_decoder,
             mode=mode,
+            seg_ids=seg_ids,
+            switches=switches
         )
 
         sequence_output = outputs[0]
