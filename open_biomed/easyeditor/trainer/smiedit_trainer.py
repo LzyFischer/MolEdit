@@ -56,7 +56,7 @@ class SmiEditTrainer(BaseTrainerSmi):
 
         with torch.no_grad():
             # loc ids
-            base_outputs = self.model(batch["loc"])
+            base_outputs = self.original_model(batch["loc"])
             if not isinstance(base_outputs, torch.Tensor):
                 base_logits = base_outputs.logits
             else:  
@@ -64,12 +64,12 @@ class SmiEditTrainer(BaseTrainerSmi):
 
             # rpr ids
             if log_output == True:
-                edit_outputs = self.model(batch["edit_inner"])
-                rpr_outputs = self.model(batch['rpr'])
-                rpr_logits = rpr_outputs.logits
-                rpr_ids = self.model.decode_ids(batch['rpr'], num_beams=1, max_length=512)
+                # edit_outputs = self.model(batch["edit_inner"])
+                # rpr_outputs = self.model(batch['rpr'])
+                # rpr_logits = rpr_outputs.logits
+                # rpr_ids = self.model.decode_ids(batch['rpr'], num_beams=1, max_length=512)
                 # edit ids
-                base_ids = self.model.decode_ids(batch["loc"], num_beams=1, max_length=512)
+                base_ids = self.original_model.decode_ids(batch["loc"], num_beams=1, max_length=512)
 
         
         # editing
@@ -206,7 +206,7 @@ class SmiEditTrainer(BaseTrainerSmi):
         start_time = time.time()
         
         output_list = []
-        for val_step, batch in enumerate(self.val_loader):
+        for val_step, batch in tqdm(enumerate(self.val_loader)):
             if val_step >= steps:
                 break
             _, _, _, _, info_dict, output_dict = self.edit_step(batch, training=False, log_output=True)

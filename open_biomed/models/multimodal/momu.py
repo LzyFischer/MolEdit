@@ -2,27 +2,35 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from transformers import BertConfig, BertModel
+from transformers import BertConfig
+from models.multimodal.modeling_bert import BertModel
 
 from models.base_models import MolEncoder, TextEncoder
 from models.molecule.gnn_graphcl import GNNGraphCL
 
+import pdb
+
+
 class MoMuTextEncoder(nn.Module):
-    def __init__(self, pretrained=True, model_name_or_path=None, use_num_layers=-1, dropout=0.0):
+    def __init__(self, pretrained=True, model_name_or_path=None, use_num_layers=-1, dropout=0.0, config=None):
         super(MoMuTextEncoder, self).__init__()
         if pretrained:  # if use pretrained scibert model
             self.main_model = BertModel.from_pretrained(model_name_or_path)
         else:
-            config = BertConfig(vocab_size=31090, )
-            self.main_model = BertModel(config)
+            bert_config = BertConfig(vocab_size=31090, )
+            try:
+                bert_config.update({'lora_layer': config['lora_layer']})
+            except:
+                bert_config.update({'lora_layer': None})
+            self.main_model = BertModel(bert_config)
 
         self.dropout = nn.Dropout(dropout)
         self.use_num_layers = use_num_layers
 
-    def forward(self, text, return_cls=True):
+    def forward(self, text, return_cls=True, switches=None):
         if self.use_num_layers != -1:
             text["output_hidden_states"] = True
-        output = self.main_model(**text)
+        output = self.main_model(**text, switches=switches)
         if return_cls:
             logits = output["pooler_output"]
             logits = self.dropout(logits)
@@ -46,6 +54,10 @@ class MoMu(MolEncoder, TextEncoder):
         self.bert_hidden_dim = config["bert_hidden_dim"]
 
         self.projection_dim = config["projection_dim"]
+        try:
+            self.lora_layer = config["lora_layer"]
+        except:
+            self.lora_layer = False
 
         self.graph_encoder = GNNGraphCL(
             num_layer=self.gin_num_layers,
@@ -53,9 +65,10 @@ class MoMu(MolEncoder, TextEncoder):
             gnn_type='gin',
             drop_ratio=self.drop_ratio,
             JK='last',
+            lora_layer=self.lora_layer
         )
 
-        self.text_encoder = MoMuTextEncoder(pretrained=False, dropout=self.bert_dropout, use_num_layers=-1 if "use_num_layers" not in config else config["use_num_layers"])
+        self.text_encoder = MoMuTextEncoder(pretrained=False, dropout=self.bert_dropout, use_num_layers=-1 if "use_num_layers" not in config else config["use_num_layers"], config=config)
 
         self.graph_proj_head = nn.Sequential(
             nn.Linear(self.gin_hidden_dim, self.gin_hidden_dim),
@@ -88,8 +101,8 @@ class MoMu(MolEncoder, TextEncoder):
 
         return logits_per_graph, logits_per_text, loss
 
-    def encode_mol(self, structure, proj=True, return_node_feats=False):
-        mol_feats, node_feats = self.graph_encoder(structure)
+    def encode_mol(self, structure, proj=True, return_node_feats=False, switches=None, seg_ids=None):
+        mol_feats, node_feats = self.graph_encoder(structure, switches=None, seg_ids=seg_ids)
         if proj:
             mol_feats = self.graph_proj_head(mol_feats)
             node_feats = self.graph_proj_head(node_feats)
@@ -97,14 +110,13 @@ class MoMu(MolEncoder, TextEncoder):
             return mol_feats, node_feats
         else:
             return mol_feats
-        
 
     def encode_structure_with_prob(self, structure, x, atomic_num_list, device):
         h, _ = self.graph_encoder(structure, x, atomic_num_list, device)
         return self.graph_proj_head(h) 
 
-    def encode_text(self, text, return_cls=True, proj=True):
-        h = self.text_encoder(text, return_cls)
+    def encode_text(self, text, return_cls=True, proj=True, switches=None):
+        h = self.text_encoder(text, return_cls, switches=switches)
         if proj:
             h = self.text_proj_head(h)
         return h

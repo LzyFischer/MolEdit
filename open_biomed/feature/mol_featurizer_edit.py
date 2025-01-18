@@ -767,6 +767,18 @@ class MolMultiModalFeaturizerEdit(BaseFeaturizer):
         self.featurizers["kg"].set_transform(mol2kgid)
 
     def set_mol2text_dict(self, mol2text):
+        """
+        Sets the molecular text transformation dictionary for the text featurizer.
+    
+        Args:
+            mol2text (dict): A dictionary mapping molecules to their textual representations.
+    
+        This method updates the internal state of the text featurizer to use the provided
+        molecular text transformation dictionary. This is useful for customizing how molecules
+        are represented as text for further processing or analysis.
+        """
+        self.featurizers["text"].set_transform(mol2text)
+    def set_mol2text_dict(self, mol2text):
         self.featurizers["text"].set_transform(mol2text)
 
     def __call__(self, data, skip=[]):

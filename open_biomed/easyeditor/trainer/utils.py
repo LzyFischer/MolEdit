@@ -7,6 +7,8 @@ import struct
 import typing
 from collections import defaultdict
 import torch.nn as nn
+import torch
+import torch.nn.functional as F
 
 import numpy as np
 import torch
@@ -319,3 +321,107 @@ if __name__ == "__main__":
             stopper.best_iter,
             d[1]["loss/edit"],
         )
+
+class Segmentor(nn.Module):
+    def __init__(self, config):
+        """
+        Segmentor model that predicts segmentation boundaries from text embeddings.
+        
+        Args:
+            config: Configuration object containing model hyperparameters.
+        """
+        super().__init__()
+        self.config = config
+        self.hidden_dim = config.cfg['segmentor_hidden_dim']  # Hidden size for LSTM
+        # self.num_layers = config.segmentor_num_layers  # Number of LSTM layers
+
+        # # LSTM encoder to process embeddings
+        # self.lstm = nn.LSTM(
+        #     input_size=config.d_model,  
+        #     hidden_size=self.hidden_dim,
+        #     num_layers=self.num_layers,
+        #     batch_first=True,
+        #     bidirectional=True  # Bidirectional for better context awareness
+        # )
+
+        # Fully connected layer to predict segmentation boundaries (0 or 1)
+        self.classifier = nn.Linear(self.hidden_dim, 1)  # BiLSTM -> 2 * hidden_dim
+
+        # Initialize weights
+        self.init_weights()
+
+    def init_weights(self):
+        """Initialize weights using Xavier uniform initialization."""
+        for name, param in self.named_parameters():
+            if "weight" in name:
+                nn.init.xavier_uniform_(param)
+            elif "bias" in name:
+                nn.init.zeros_(param)
+
+    def forward(self, embeddings):
+        """
+        Forward pass of the segmentor.
+        
+        Args:
+            embeddings (Tensor): Input embeddings of shape [batch_size, seq_length, embedding_dim]
+        
+        Returns:
+            logits (Tensor): Logits for segmentation classification, shape [batch_size, seq_length-1]
+        """
+        # lstm_out, _ = self.lstm(embeddings)  # [batch_size, seq_length, hidden_dim * 2]
+        logits = self.classifier(embeddings).squeeze(-1)  # [batch_size, seq_length]
+        
+        # Predict segmentation points (sigmoid activation for binary classification)
+        return logits
+        
+def binary_segmentation_loss(pred, seg_ids):
+    """
+    Computes binary segmentation loss using BCE.
+    
+    Args:
+        pred (Tensor): Logits from the model, shape [batch_size, seq_length]
+        seg_ids (Tensor): True segmentation IDs, shape [batch_size, seq_length]
+    
+    Returns:
+        loss (Tensor): Computed segmentation loss.
+    """
+    batch_size, seq_length = seg_ids.shape
+    target = torch.zeros((batch_size, seq_length), device=pred.device)  # Initialize target tensor
+
+    # Convert seg_ids to binary segmentation labels
+    for i in range(batch_size):
+        for j in range(1, seq_length):  # Start from 1 to compare with previous token
+            if seg_ids[i, j] > seg_ids[i, j - 1]:  # A segment boundary exists
+                target[i, j] = 1  # Mark as segmentation point
+
+    # Mask out padding tokens (-1 in seg_ids)
+    mask = seg_ids != -1
+    pred = pred[mask]
+    target = target[mask]
+
+    # Compute binary cross entropy loss
+    loss = F.binary_cross_entropy_with_logits(pred, target)
+
+    loss_l1 = 0.1 * torch.mean(torch.sigmoid(pred))
+    loss = loss + loss_l1
+
+    pred_binary = (torch.sigmoid(pred) > 0.5).float()
+    segment_lengths = torch.diff(pred_binary.cumsum(dim=-1), dim=-1)
+    # Penalize short segments
+    min_length = 5
+    loss_length = 0.1 * torch.mean(F.relu(min_length - segment_lengths))
+    loss = loss + loss_length
+    
+    return loss
+
+def get_segment_ids(segmentor, model, batch_text):
+    """
+    Given a pretrained segmentor, extract embeddings and predict segmentation IDs.
+    """
+    with torch.no_grad():
+        embeddings = model.get_embedding(batch_text)  # Get text embeddings
+        seg_ids = segmentor(embeddings)  # Predict segmentation
+        # use > 0.5 as standard
+        seg_ids = torch.sigmoid(seg_ids)
+        seg_ids = (seg_ids > 0.5).long()
+    return seg_ids

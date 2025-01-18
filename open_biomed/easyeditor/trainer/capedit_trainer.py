@@ -50,16 +50,16 @@ class CapEditTrainer(BaseTrainerCap):
         self.original_model.train(training)
 
         with torch.no_grad():
-            base_outputs = self.model(batch["loc"])
+            base_outputs = self.original_model(batch["loc"])
             if not isinstance(base_outputs, torch.Tensor):
                 base_logits = base_outputs.logits
             else:  
                 base_logits = base_outputs
 
             if log_output == True:
-                edit_outputs = self.model(batch["edit_inner"])
+                # edit_outputs = self.original_model(batch["edit_inner"])
                 # edit ids
-                base_ids = self.model.decode_ids(batch["loc"], num_beams=1, max_length=512)
+                base_ids = self.original_model.decode_ids(batch["loc"], num_beams=1, max_length=512)
 
         
         # editing

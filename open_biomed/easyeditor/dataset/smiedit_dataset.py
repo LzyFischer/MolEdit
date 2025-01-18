@@ -52,6 +52,7 @@ class CheBI_20_SmiEdit(Dataset, ABC):
         if size is not None:
             self.annotation = self.annotation[:size]  
         featurizer = MolMultiModalFeaturizerEdit(self.config)
+        self.featurizer = featurizer
         for i, record in enumerate(tqdm(self.annotation)):
             if not valid_smiles(record['SMILES']) or not valid_smiles(record['locality']['SMILES']):
                 continue
@@ -69,25 +70,29 @@ class CheBI_20_SmiEdit(Dataset, ABC):
             try: # for text2smi the des is not separated
                 description = ''.join(record['description'].keys())
             except:
-                description = record['description']
+                description = ''.join(record['description'])
             text = featurizer(description, skip=['structure'])
+            seg_ids = self.get_segment_ids(record['description'], text['text']['input_ids'])
             
             
             loc_mol = featurizer(record['locality']['SMILES'], skip=['text'])
             des_loc = ''.join(record['locality']['description'].keys())
             loc_text = featurizer(des_loc, skip=['structure'])
+            loc_seg_ids = self.get_segment_ids(record['locality']['description'].keys(), loc_text['text']['input_ids'])
             
             try: # c2w
                 des_rpr = ''.join([list(expertise.keys())[0] for expertise in record['rephrased_description']])
             except:
-                des_rpr = record['rephrased_description']
+                des_rpr = ''.join(record['rephrased_description'])
             rpr_text = featurizer(des_rpr, skip=['structure'])
+            rpr_seg_ids = self.get_segment_ids(record['rephrased_description'], rpr_text['text']['input_ids'])
 
             text = {
                 'text': 
                 {
                     'input_ids': torch.tensor(text['text']['input_ids']),
-                    'attention_mask': torch.tensor(text['text']['attention_mask'])
+                    'attention_mask': torch.tensor(text['text']['attention_mask']),
+                    'seg_ids': torch.tensor(seg_ids),
                 }
             }
             mol = {
@@ -112,14 +117,16 @@ class CheBI_20_SmiEdit(Dataset, ABC):
                 'text': 
                 {
                     'input_ids': torch.tensor(loc_text['text']['input_ids']),
-                    'attention_mask': torch.tensor(loc_text['text']['attention_mask'])
+                    'attention_mask': torch.tensor(loc_text['text']['attention_mask']),
+                    'seg_ids': torch.tensor(loc_seg_ids),
                 }
             }
             rpr_text = {
                 'text':
                 {
                     'input_ids': torch.tensor(rpr_text['text']['input_ids']),
-                    'attention_mask': torch.tensor(rpr_text['text']['attention_mask'])
+                    'attention_mask': torch.tensor(rpr_text['text']['attention_mask']),
+                    'seg_ids': torch.tensor(rpr_seg_ids),
                 }
             }
 
@@ -137,6 +144,23 @@ class CheBI_20_SmiEdit(Dataset, ABC):
             data.append(item)
         self._data = data
         print(f"Loaded data size: {len(self._data)}")
+
+    def get_segment_ids(self, inputs, input_ids):
+        input_ids = torch.tensor(input_ids)
+        segmentation_ids = torch.zeros_like(input_ids)
+        current_idx = 0
+        segment_id = 0
+
+        tokenizer = self.featurizer.featurizers['text'].tokenizer
+        for segment in inputs:
+            segment_tokens = tokenizer(segment, truncation=True, return_tensors="pt")["input_ids"].squeeze(0)[1:-1]  # Remove [CLS] and [SEP]
+            seg_len = len(segment_tokens)
+            segmentation_ids[current_idx:current_idx + seg_len] = segment_id  # Assign segment ID
+            current_idx += seg_len
+            segment_id += 1 
+        
+        return segmentation_ids
+
 
     def __getitem__(self, index):
         return self._data[index]
@@ -157,6 +181,8 @@ class CheBI_20_SmiEdit(Dataset, ABC):
         text_ids = pad_sequence(text_ids, batch_first=True, padding_value=0)
         text_mask = [item['text']['text']['attention_mask'] for item in batch]
         text_mask = pad_sequence(text_mask, batch_first=True, padding_value=0)
+        seg_ids = [item['text']['text']['seg_ids'] for item in batch]
+        seg_ids = pad_sequence(seg_ids, batch_first=True, padding_value=-1)
         
         loc_smiles_ids = [item['loc_mol']['structure']['input_ids'] for item in batch]
         loc_smiles_ids = pad_sequence(loc_smiles_ids, batch_first=True, padding_value=0)
@@ -166,6 +192,9 @@ class CheBI_20_SmiEdit(Dataset, ABC):
         loc_text_ids = pad_sequence(loc_text_ids, batch_first=True, padding_value=0)
         loc_text_mask = [item['loc_text']['text']['attention_mask'] for item in batch]
         loc_text_mask = pad_sequence(loc_text_mask, batch_first=True, padding_value=0)
+        loc_seg_ids = [item['loc_text']['text']['seg_ids'] for item in batch]
+        loc_seg_ids = pad_sequence(loc_seg_ids, batch_first=True, padding_value=-1)
+
 
         origin_smiles_ids = [item['origin_mol']['structure']['input_ids'] for item in batch]
         origin_smiles_ids = pad_sequence(origin_smiles_ids, batch_first=True, padding_value=0)
@@ -175,11 +204,13 @@ class CheBI_20_SmiEdit(Dataset, ABC):
         rpr_text_ids = pad_sequence(rpr_text_ids, batch_first=True, padding_value=0)
         rpr_text_mask = [item['rpr_text']['text']['attention_mask'] for item in batch]
         rpr_text_mask = pad_sequence(rpr_text_mask, batch_first=True, padding_value=0)
+        rpr_seg_ids = [item['rpr_text']['text']['seg_ids'] for item in batch]
+        rpr_seg_ids = pad_sequence(rpr_seg_ids, batch_first=True, padding_value=-1)
 
 
         # edit_inner
         edit_inner = {"structure": {'input_ids': smiles_ids, 'attention_mask': smiles_mask},
-        'text': {'input_ids': text_ids, 'attention_mask': text_mask}}
+        'text': {'input_ids': text_ids, 'attention_mask': text_mask, 'seg_ids': seg_ids}}
 
 
         # edit_inner['graph'] = Batch.from_data_list(graph)
@@ -190,10 +221,10 @@ class CheBI_20_SmiEdit(Dataset, ABC):
         
         # loc
         loc = {"structure": {'input_ids': loc_smiles_ids, 'attention_mask': loc_smiles_mask}, 
-        "text": {'input_ids': loc_text_ids, 'attention_mask': loc_text_mask}}
+        "text": {'input_ids': loc_text_ids, 'attention_mask': loc_text_mask, 'seg_ids': loc_seg_ids}}
 
         rpr = {"structure": {'input_ids': origin_smiles_ids, 'attention_mask': origin_smiles_mask}, 
-        "text": {'input_ids': rpr_text_ids, 'attention_mask': rpr_text_mask}}
+        "text": {'input_ids': rpr_text_ids, 'attention_mask': rpr_text_mask, 'seg_ids': rpr_seg_ids}}
         
         batch = {
             "edit_inner": edit_inner,

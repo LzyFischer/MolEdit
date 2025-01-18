@@ -1,0 +1,52 @@
+{
+    "model": "MoMu-T5",
+    "edit_config_path": "hparams/MolEdit/momu.yaml",
+    "segmentor_hidden_dim": 768,
+    "data": {
+        "mol": {
+            "modality": ["structure", "text"],
+            "featurizer": {
+                "structure": {
+                    "name": "transformer",
+                    "transformer_type": "t5",
+                    "model_name_or_path": "laituan245/molt5-base-caption2smiles",
+                    "max_length": 512
+                },
+                "text": {
+                    "name": "TransformerTokenizer",
+                    "transformer_type": "bert",
+                    "max_length": 512,
+                    "model_name_or_path": "./ckpts/text_ckpts/scibert_scivocab_uncased"
+                }
+            }
+        }
+    },
+    "network": {
+        "smiles": {
+            "model_name_or_path": "laituan245/molt5-base-caption2smiles",
+            "transformer_type": "t5",
+            "is_lora": 256,
+            "lora_attn_alpha": 1024,
+            "lora_dropout": 0.0,
+            "lora_r_dropout": 0.0,
+            "lora_expert_num": 4,
+            "lora_layer": 10
+        },
+        "text": {
+            "name": "momu",
+            "gin_hidden_dim": 300,
+            "gin_num_layers": 5,
+            "drop_ratio": 0.0,
+            "graph_pooling": "sum",
+            "graph_self": false,
+            "bert_dropout": 0.0,
+            "bert_hidden_dim": 768,
+            "output_dim": 768,
+            "projection_dim": 256,
+            "use_num_layers": 6,
+            "init_checkpoint": "./ckpts/fusion_ckpts/momu/MoMu-K.ckpt",
+            "param_key": "state_dict",
+            "lora_layer": 10
+        }
+    }
+}

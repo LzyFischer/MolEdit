@@ -235,7 +235,7 @@ class BaseTrainerCap:
                         averager.reset()
                         self.echo(self.global_iter, avg_info)
                 # eval step
-                if self.global_iter % self.config.val_interval == 0:
+                if self.global_iter % self.config.val_interval == 0 and False:
                     if self.config.alg == 'MALMEN':
                         val_info = self.model.valid(config=self.config, loader=self.val_loader, val_set=self.val_set, steps=self.config.val_steps)
                     else:

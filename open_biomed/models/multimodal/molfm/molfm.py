@@ -21,7 +21,15 @@ class MolFM(MolEncoder, TextEncoder):
         self.config = config
         self.max_n_nodes = config["max_n_nodes"]
         bert_config = BertConfig.from_json_file(config["bert_config_path"])
+        try:
+            bert_config.update({'lora_layer': config['lora_layer']})
+        except:
+            bert_config.update({'lora_layer': None})
         self.output_dim = config["gin_hidden_dim"]
+        try:
+            self.lora_layer = config["lora_layer"]
+        except:
+            self.lora_layer = False
 
         self.structure_encoder = GNNGraphMVP(
             num_layer=config["gin_num_layers"],
@@ -29,6 +37,7 @@ class MolFM(MolEncoder, TextEncoder):
             gnn_type="gin",
             drop_ratio=config["drop_ratio"],
             JK="last",
+            lora_layer='lora_layer'
         )
         if "gin_ckpt" in config:
             self.structure_encoder.load_state_dict(torch.load(config["gin_ckpt"]))
@@ -119,8 +128,8 @@ class MolFM(MolEncoder, TextEncoder):
         drug_embeds, _ = self.structure_encoder(structure, x, atomic_num_list, device)
         return self.structure_proj_head(drug_embeds) 
 
-    def encode_text(self, text, return_cls=True, proj=True):
-        text_embeds = self.text_encoder.bert(text["input_ids"], attention_mask=text["attention_mask"], mode='text', return_dict=True)["last_hidden_state"]
+    def encode_text(self, text, return_cls=True, proj=True, switches=None):
+        text_embeds = self.text_encoder.bert(text["input_ids"], attention_mask=text["attention_mask"], mode='text', return_dict=True, switches=switches)["last_hidden_state"]
         if return_cls:
             text_embeds = text_embeds[:, 0, :]
         if proj:

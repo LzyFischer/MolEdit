@@ -10,5 +10,6 @@ ALG_TRAIN_DICT = {
     'MEND': MEND,
     'SERAC': SERAC,
     'SERAC_MULTI': SERAC_MULTI,
+    # 'MOLEDIT': 
     # 'MENDR': MENDR
 }

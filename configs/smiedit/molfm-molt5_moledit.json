@@ -1,0 +1,56 @@
+{
+    "model": "MolFM-T5",
+    "edit_config_path": "hparams/MolEdit/molfm.yaml",
+    "segmentor_hidden_dim": 768,
+    "data": {
+        "mol": {
+            "modality": ["structure", "text"],
+            "featurizer": {
+                "structure": {
+                    "name": "transformer",
+                    "transformer_type": "t5",
+                    "model_name_or_path": "laituan245/molt5-base-smiles2caption",
+                    "max_length": 512
+                },
+                "text": {
+                    "name": "TransformerTokenizer",
+                    "transformer_type": "bert",
+                    "max_length": 512,
+                    "model_name_or_path": "./ckpts/text_ckpts/scibert_scivocab_uncased"
+                }
+            }
+        }
+    },
+    "network": {
+        "smiles": {
+            "model_name_or_path": "laituan245/molt5-base-smiles2caption",
+            "transformer_type": "t5",
+            "is_lora": 256,
+            "lora_attn_alpha": 1024,
+            "lora_dropout": 0.0,
+            "lora_r_dropout": 0.0,
+            "lora_expert_num": 4,
+            "lora_layer": 10
+        },
+        "text": {
+            "name": "molfm",
+            "gin_hidden_dim": 300,
+            "gin_num_layers": 5,
+            "drop_ratio": 0.0,
+            "bert_config_path": "./configs/encoders/multimodal/molfm_bert_config.json",
+            "max_n_nodes": 256,
+            "projection_dim": 256,
+            "kge": {
+                "n_ents": 49111,
+                "n_rels": 16,
+                "norm": 1,
+                "hidden_size": 256,
+                "margin": 1.0
+            },
+            "output_dim": 768,
+            "init_checkpoint": "./ckpts/fusion_ckpts/molfm.pth",
+            "param_key": "model",
+            "lora_layer": 10
+        }
+    }
+}

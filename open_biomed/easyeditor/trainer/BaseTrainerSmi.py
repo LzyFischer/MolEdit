@@ -45,7 +45,7 @@ class BaseTrainerSmi:
         from util.alg_train_dict import ALG_TRAIN_DICT
         self.alg_module = ALG_TRAIN_DICT[config.alg.upper()]
         LOG.info(f"Loading class {config.alg.upper()} from module {self.alg_module}")
-        self.model = self.alg_module(model_, config, lambda: copy.deepcopy(model_))
+        self.model = self.alg_module(model_, config, lambda: copy.deepcopy(model_)) # MEND
 
         self.config = config
 
@@ -234,7 +234,7 @@ class BaseTrainerSmi:
                         if log_output:
                             output_list.append(output_dict)
 
-                    if self.global_iter % self.config.log_interval == 0:
+                    if self.global_iter % self.config.log_interval == False:
                         avg_info = averager.average()
                         averager.reset()
                         self.echo(self.global_iter, avg_info)

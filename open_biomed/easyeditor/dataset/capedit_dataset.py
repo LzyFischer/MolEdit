@@ -31,9 +31,41 @@ from feature.mol_featurizer_edit import MolMultiModalFeaturizerEdit
 from feature.text_featurizer_edit import TextTransformerTokFeaturizerEdit
 from utils.mol_utils import valid_smiles
 from torch_geometric.data import Data, Batch
+from rdkit import Chem
+from rdkit.Chem import rdmolops
+from rdkit.Chem import BRICS
 
 import pdb
 
+def brics_decompose_with_indices(mol):
+    """
+    Decomposes a molecule using BRICS and maps the fragments back to atom indices.
+
+    Args:
+        mol: RDKit Mol object of the molecule.
+
+    Returns:
+        List of tuples, where each tuple contains the fragment SMILES and its atom indices in the original molecule.
+    """
+    if not mol:
+        raise ValueError("Invalid molecule input.")
+
+    for a in mol.GetAtoms():
+        a.SetIntProp("__origIdx", a.GetIdx())
+
+    fragmented = BRICS.BreakBRICSBonds(mol)
+    pieces = Chem.GetMolFrags(fragmented, asMols=True)
+    pieces_idx = []
+    for i in range(len(pieces)):
+        piece_idx = []
+        for a in pieces[i].GetAtoms():
+            try:
+                piece_idx.append(a.GetIntProp("__origIdx"))
+            except:
+                continue
+        pieces_idx.append(piece_idx)
+    
+    return pieces_idx
 
 
 
@@ -60,6 +92,7 @@ class CheBI_20_CapEdit(Dataset, ABC):
                 continue
             # derive graph representation
             mol = featurizer(record['SMILES'], skip=['text'])
+            seg_ids = self.get_segment_ids(record['SMILES'])
             # build description
             # description = ''.join(record['description'].keys())
             # text_pred = featurizer(description, skip=['structure'])
@@ -69,6 +102,7 @@ class CheBI_20_CapEdit(Dataset, ABC):
                 description_target = ''.join(record['description'].keys())
             text_target = featurizer(description_target, skip=['structure'])
             loc_mol = featurizer(record['locality']['SMILES'], skip=['text'])
+            loc_seg_ids = self.get_segment_ids(record['locality']['SMILES'])
             des_loc = ''.join(record['locality']['description'].keys()) # training dataset default learned by models
             loc_text = featurizer(des_loc, skip=['structure'])
             # tensor
@@ -86,7 +120,8 @@ class CheBI_20_CapEdit(Dataset, ABC):
                         'SMILES': {
                             'input_ids': torch.tensor(mol['structure']['SMILES']['input_ids']),
                             'attention_mask': torch.tensor(mol['structure']['SMILES']['attention_mask'])
-                        }
+                        },
+                        'seg_ids': torch.tensor(seg_ids)
                  }
             }
             loc_mol = {
@@ -96,7 +131,8 @@ class CheBI_20_CapEdit(Dataset, ABC):
                     'SMILES': {
                         'input_ids': torch.tensor(loc_mol['structure']['SMILES']['input_ids']),
                         'attention_mask': torch.tensor(loc_mol['structure']['SMILES']['attention_mask'])
-                    }
+                    },
+                    'seg_ids': torch.tensor(loc_seg_ids)
             }
             }
             loc_text = {
@@ -123,6 +159,25 @@ class CheBI_20_CapEdit(Dataset, ABC):
             data.append(item)
         self._data = data
         print(f"Dataset size: {len(self._data)}")
+        
+
+    def get_segment_ids(self, smiles):
+        mol = Chem.MolFromSmiles(smiles)
+
+        # Get fragments (as tuples of atom indices)
+        # frags = Chem.GetMolFrags(mol, asMols=False, sanitizeFrags=True)
+        frags = brics_decompose_with_indices(mol)
+
+        # Create a tensor to represent segmentation IDs
+        num_atoms = mol.GetNumAtoms()
+        segmentation_ids = torch.zeros(num_atoms, dtype=torch.long)  # One segment ID per atom
+
+        # Assign segment IDs based on subgraph atom indices
+        for segment_id, frag in enumerate(frags):
+            for atom_idx in frag:
+                segmentation_ids[atom_idx] = segment_id
+        
+        return segmentation_ids
 
     def __getitem__(self, index):
         return self._data[index]
@@ -175,6 +230,8 @@ class CheBI_20_CapEdit(Dataset, ABC):
         text_ids = pad_sequence(text_ids, batch_first=True, padding_value=0)
         text_mask = [item['text_target']['text']['attention_mask'] for item in batch]
         text_mask = pad_sequence(text_mask, batch_first=True, padding_value=0)
+        seg_ids = [item['graph']['structure']['seg_ids'] for item in batch]
+        seg_ids = pad_sequence(seg_ids, batch_first=True, padding_value=-1)
         
         loc_graph = [item['loc_mol']['structure']['graph'] for item in batch]
         loc_graph = Batch.from_data_list(loc_graph).to(self.config.args.device)
@@ -186,9 +243,10 @@ class CheBI_20_CapEdit(Dataset, ABC):
         loc_text_ids = pad_sequence(loc_text_ids, batch_first=True, padding_value=0)
         loc_text_mask = [item['loc_text']['text']['attention_mask'] for item in batch]
         loc_text_mask = pad_sequence(loc_text_mask, batch_first=True, padding_value=0)
-
+        loc_seg_ids = [item['loc_mol']['structure']['seg_ids'] for item in batch]
+        loc_seg_ids = pad_sequence(loc_seg_ids, batch_first=True, padding_value=-1)
         # edit_inner
-        edit_inner = {"structure": {'SMILES': {'input_ids': smiles_ids, 'attention_mask': smiles_mask}, 'graph': graph},
+        edit_inner = {"structure": {'SMILES': {'input_ids': smiles_ids, 'attention_mask': smiles_mask}, 'graph': graph, 'seg_ids': seg_ids},
         'text': {'input_ids': text_ids, 'attention_mask': text_mask}}
 
         # edit_inner['graph'] = Batch.from_data_list(graph)
@@ -197,10 +255,8 @@ class CheBI_20_CapEdit(Dataset, ABC):
         # edit_inner['smiles_ids'] = smiles_ids
         # edit_inner['smiles_mask'] = smiles_mask
 
-
-        
         # loc
-        loc = {"structure": {'SMILES': {'input_ids': loc_smiles_ids, 'attention_mask': loc_smiles_mask}, 'graph': loc_graph}, 
+        loc = {"structure": {'SMILES': {'input_ids': loc_smiles_ids, 'attention_mask': loc_smiles_mask}, 'graph': loc_graph, 'seg_ids': loc_seg_ids}, 
         "text": {'input_ids': loc_text_ids, 'attention_mask': loc_text_mask}}
         
         

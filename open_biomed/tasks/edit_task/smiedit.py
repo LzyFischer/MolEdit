@@ -23,7 +23,8 @@ from rouge_score import rouge_scorer
 
 from easyeditor.dataset.smiedit_dataset import SUPPORTED_SMIEDIT_DATASET
 from models.multimodal.text2mol import Text2MolMLP
-from easyeditor.trainer.capedit_trainer import SmiEditTrainer
+from easyeditor.trainer.smiedit_trainer import SmiEditTrainer
+from easyeditor.trainer.smiedit_trainer_moledit import SmiEditTrainerMolEdit
 
 from models.multimodal.text2mol import Text2MolMLP
 from models.task_model.text2smi_model import Text2SMILESModel
@@ -62,12 +63,14 @@ def add_arguments(parser):
 from easyeditor.trainer.training_hparams import MENDMultimodalTrainingHparams
 from easyeditor.trainer.training_hparams import MENDRMultimodalTrainingHparams
 from easyeditor.trainer.training_hparams import FTHyperParams
+from easyeditor.trainer.training_hparams import MolEditTrainingHparams
 
 
 EDIT_HPARAMS_DICT = {
     'MEND': MENDMultimodalTrainingHparams,
     'MENDR': MENDRMultimodalTrainingHparams,
-    'FT': FTHyperParams
+    'FT': FTHyperParams,
+    'MolEdit': MolEditTrainingHparams
 }
 
 if __name__ == "__main__":
@@ -96,7 +99,7 @@ if __name__ == "__main__":
     # load model and knowledge editing model
     """load the model and load the pretrained weights"""
     
-    if 'ft' in edit_model_name.lower():
+    if 'ft' in edit_model_name.lower() or 'moledit' in edit_model_name.lower():
         if hasattr(args, 'wandb') and args.wandb:
             wandb.init(project="moledit", config=training_hparams)
             wandb.run.name = training_hparams.model_name
@@ -110,15 +113,25 @@ if __name__ == "__main__":
         # load state_dict
         if 'molfm' in args.config_path:
             state_dict = torch.load('./ckpts/finetune_ckpts/text2smi/molfm/checkpoint.pth', map_location=device)["model_state_dict"]
-            model.load_state_dict(state_dict)
+            res = model.load_state_dict(state_dict, strict=False)
+            misskeys = [k for k in res.missing_keys if 'lora' not in k]
+            assert len(misskeys) == 0
         
         # loader data
         train_loader = DataLoader(train_dataset, batch_size=training_hparams.batch_size,
                                        shuffle=True, collate_fn=train_dataset.collate_fn)
         val_loader = DataLoader(eval_dataset, batch_size=training_hparams.batch_size,
                                        shuffle=False, collate_fn=eval_dataset.collate_fn)
+        if 'ft' in edit_model_name.lower():
+            train_text2smi(val_loader, model, training_hparams, args.device)
+        else:
+            trainer = SmiEditTrainerMolEdit(
+                config=training_hparams,
+                train_set=train_dataset,
+                val_set=eval_dataset
+            )
 
-        train_text2smi(val_loader, model, training_hparams, args.device)
+            trainer.run()
     else:
         if args.mode == "train":        
             trainer = SmiEditTrainer(

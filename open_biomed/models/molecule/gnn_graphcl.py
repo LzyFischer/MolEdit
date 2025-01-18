@@ -8,6 +8,7 @@ from torch_scatter import scatter_add
 from torch_geometric.nn.inits import glorot, zeros
 
 from models.base_models import MolEncoder
+import pdb
 
 num_atom_type = 120 #including the extra mask tokens
 num_chirality_tag = 3
@@ -211,6 +212,69 @@ class GraphSAGEConv(MessagePassing):
     def update(self, aggr_out):
         return F.normalize(aggr_out, p = 2, dim = -1)
 
+class MLPAdapterLayer(nn.Module):
+    def __init__(self, in_features, hidden_features, out_features, num_experts=4, top_k=1):
+        super().__init__()
+        self.num_experts = num_experts
+        self.top_k = top_k
+
+        # Define MLP experts
+        self.experts = nn.ModuleList([
+            nn.Sequential(
+                nn.Linear(in_features, hidden_features),
+                nn.ReLU(),
+                nn.Linear(hidden_features, out_features)
+            ) for _ in range(num_experts)
+        ])
+
+        # Gating mechanism
+        self.gate = nn.Linear(in_features, num_experts, bias=False)
+
+    def forward(self, x, seg_ids=None, switches=None):
+        batch_size, seq_length, _ = x.shape
+        moe_output = torch.zeros(batch_size, seq_length, x.size(-1), device=x.device)
+
+        if seg_ids is None:
+            raise ValueError("seg_ids must be provided for segment-based MoE!")
+
+        # Iterate through each sample in the batch
+        for batch_idx in range(batch_size):
+            unique_segs = torch.unique(seg_ids[batch_idx])
+
+            for seg_id in unique_segs:
+                if seg_id == -1:  # Ignore padding
+                    continue
+                
+                # Mask tokens belonging to the current segment
+                mask = seg_ids[batch_idx] == seg_id
+                segment_representations = x[batch_idx][mask].mean(dim=0, keepdim=True)
+
+                # Compute gating logits and weights
+                gating_logits = self.gate(segment_representations)  # [1, num_experts]
+                gating_weights = F.softmax(gating_logits, dim=-1)  # [1, num_experts]
+
+                # Select top-k experts
+                top_k_weights, top_k_indices = torch.topk(gating_weights, self.top_k, dim=-1)
+
+                # Apply selected experts to the segment
+                segment_output = torch.zeros_like(x[batch_idx][mask])  # [seq_length, out_features]
+                for i in range(self.top_k):
+                    expert_idx = top_k_indices[:, i].item()
+                    expert_weight = top_k_weights[:, i].item()
+
+                    # Pass through selected expert and scale by gating weight
+                    segment_output += expert_weight * self.experts[expert_idx](x[batch_idx][mask])
+
+                # Assign the output to the corresponding positions
+                moe_output[batch_idx][mask] = segment_output
+
+        # Optionally apply switches
+        if switches is not None:
+            switches = switches.view(batch_size, seq_length, 1)
+            moe_output = moe_output * switches
+
+        return moe_output
+
 
 class GNNGraphCL(nn.Module):
     """
@@ -226,7 +290,7 @@ class GNNGraphCL(nn.Module):
         node representations
 
     """
-    def __init__(self, num_layer, emb_dim, JK = "last", drop_ratio = 0, gnn_type = "gin", **kwargs):
+    def __init__(self, num_layer, emb_dim, JK = "last", drop_ratio = 0, gnn_type = "gin", lora_layer=False, **kwargs):
         super(GNNGraphCL, self).__init__()
         self.num_layer = num_layer
         self.drop_ratio = drop_ratio
@@ -261,28 +325,29 @@ class GNNGraphCL(nn.Module):
         for layer in range(num_layer):
             self.batch_norms.append(torch.nn.BatchNorm1d(emb_dim))
 
+        self.num_layer = num_layer
+        if lora_layer:
+            self.lora_adapter = MLPAdapterLayer(emb_dim, emb_dim, emb_dim, num_experts=4, top_k=1)
+        
+        self.lora_layer = lora_layer
+
     #def forward(self, x, edge_index, edge_attr):
-    def forward(self, *argv):
+    def forward(self, structure, switches=None, seg_ids=None):
         x_prob = None
-        if len(argv) == 3:
-            x, edge_index, edge_attr = argv[0], argv[1], argv[2]
-        elif len(argv) == 1:
-            data = argv[0]
+        if len(structure) == 3:
+            x, edge_index, edge_attr = structure[0], structure[1], structure[2]
+        elif len(structure) == 1:
+            data = structure[0]
             x, edge_index, edge_attr, batch = data.x, data.edge_index, data.edge_attr, data.batch
-        elif len(argv) == 4:
-            data = argv[0]
-            x, edge_index, edge_attr, batch = data.x, data.edge_index, data.edge_attr, data.batch
-            x_prob = argv[1]
-            atomic_num_list = argv[2]
-            device = argv[3]
         else:
-            raise ValueError("unmatched number of arguments.")
+            data = structure
+            x, edge_index, edge_attr, batch, ptr = data.x, data.edge_index, data.edge_attr, data.batch, data.ptr
         
         if x_prob is not None:
             x = torch.matmul(x_prob[:, :-1], self.x_embedding1(torch.tensor(atomic_num_list[:-1]).to(device) - 1)) + torch.matmul(x_prob[:, -1:], self.x_embedding1(torch.arange(119, 120).to(device))) + self.x_embedding2(x[:, 1])
         else:
             x = self.x_embedding1(x[:, 0]) + self.x_embedding2(x[:, 1])
-
+        
         h_list = [x]
         for layer in range(self.num_layer):
             h = self.gnns[layer](h_list[layer], edge_index, edge_attr)
@@ -293,6 +358,12 @@ class GNNGraphCL(nn.Module):
                 h = F.dropout(h, self.drop_ratio, training = self.training)
             else:
                 h = F.dropout(F.relu(h), self.drop_ratio, training = self.training)
+
+            if self.lora_layer and layer == self.lora_layer and switches is not None:
+                dense_h, mask = to_dense_batch(h_list[layer], batch)
+                dense_h = self.moe_adapter(dense_h, seg_ids=seg_ids, switches=switches)
+                h = dense_h[mask] + h
+
             h_list.append(h)
 
         ### Different implementations of Jk-concat
