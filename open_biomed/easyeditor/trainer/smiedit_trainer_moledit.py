@@ -126,7 +126,7 @@ class SmiEditTrainerMolEdit(BaseTrainerSmi):
         #     self.lr_opt = None
 
         from transformers import T5Tokenizer
-        self.tokenizer = T5Tokenizer.from_pretrained(self.config.cfg['network']['smiles']['model_name_or_path'], max_length=512)
+        self.tokenizer = T5Tokenizer.from_pretrained(self.config.cfg['network']['smiles']['model_name_or_path'], max_length=128)
 
         self.embedding_memory = []
 
@@ -186,9 +186,10 @@ class SmiEditTrainerMolEdit(BaseTrainerSmi):
             switches = torch.tensor(switches).to(self.config.device)
 
         self.model.train(training)
-        self.original_model.train(training)
 
         with torch.no_grad():
+            self.model.eval()
+            self.original_model.eval()
             # loc ids
             base_outputs = self.original_model(batch["loc"])
             if not isinstance(base_outputs, torch.Tensor):
@@ -197,9 +198,9 @@ class SmiEditTrainerMolEdit(BaseTrainerSmi):
                 base_logits = base_outputs
             # rpr ids
             if log_output == True:
-                base_ids = self.original_model.decode_ids(batch["loc"], num_beams=1, max_length=512) # this is super slow
+                base_ids = self.original_model.decode_ids(batch["loc"], num_beams=1, max_length=128) # this is super slow
 
-
+        self.model.train(training)
         # generate postedit outputs and get ids
         with torch.set_grad_enabled(training):
             train_switches = -torch.ones(batch["edit_inner"]["structure"]["input_ids"].shape[0]).to(self.config.device)
@@ -225,12 +226,14 @@ class SmiEditTrainerMolEdit(BaseTrainerSmi):
 
         if log_output == True:
             #### get ids
+            self.model.eval()
+            self.original_model.eval()
             post_gt_ids = batch["edit_inner"]["structure"]["input_ids"]
-            # edit_ids = self.model.decode_ids(batch["edit_inner"], num_beams=5, max_length=512)
+            # edit_ids = self.model.decode_ids(batch["edit_inner"], num_beams=5, max_length=128)
             edit_switches = self.cal_switches(batch["edit_inner"])
-            post_edit_ids = self.model.decode_ids(batch["edit_inner"], num_beams=1, max_length=512, switches=edit_switches)
+            post_edit_ids = self.model.decode_ids(batch["edit_inner"], num_beams=1, max_length=128, switches=edit_switches)
             base_switches = self.cal_switches(batch["loc"])
-            post_base_ids = self.model.decode_ids(batch["loc"], num_beams=1, max_length=512, switches=base_switches)
+            post_base_ids = self.model.decode_ids(batch["loc"], num_beams=1, max_length=128, switches=base_switches)
             ####  get output
             # edit_outputs = self.tokenizer.batch_decode(edit_ids, num_beams=5, skip_special_tokens=True)
             post_edit_outputs = self.tokenizer.batch_decode(post_edit_ids, num_beams=1, skip_special_tokens=True)
@@ -242,7 +245,7 @@ class SmiEditTrainerMolEdit(BaseTrainerSmi):
             base_outputs = self.tokenizer.batch_decode(base_ids, num_beams=1, skip_special_tokens=True)
             # rephrase
             rpr_switches = self.cal_switches(batch['rpr'])
-            post_rpr_ids = self.model.decode_ids(batch['rpr'], num_beams=1, max_length=512, switches=rpr_switches)
+            post_rpr_ids = self.model.decode_ids(batch['rpr'], num_beams=1, max_length=128, switches=rpr_switches)
             post_rpr_outputs = self.tokenizer.batch_decode(post_rpr_ids, skip_special_tokens=True)
             # rpr_outputs = self.tokenizer.batch_decode(rpr_ids, skip_special_tokens=True)
 
@@ -295,6 +298,7 @@ class SmiEditTrainerMolEdit(BaseTrainerSmi):
         #     info_dict['grad'] = grad.item()
 
             # pdb.set_trace() # Here is the step of the MEND params
+        self.model.train(training)
         self.opt.step()
         self.opt.zero_grad()
 
@@ -422,16 +426,17 @@ class SmiEditTrainerMolEdit(BaseTrainerSmi):
         self.global_iter = 0
 
         assert self.config.max_epochs is not None or self.config.max_iters is not None
-        if self.config.max_epochs is not None:
-            if self.config.max_iters is not None:
-                self.config.max_iters = min(self.config.max_iters, self.config.max_epochs * len(self.train_set))
-            else:
-                self.config.max_iters = self.config.max_epochs * len(self.train_set)
-            LOG.info(f'MAX EPOCH: {self.config.max_epochs}, set max iters to {self.config.max_iters}')
+        # if self.config.max_epochs is not None:
+        #     if self.config.max_iters is not None:
+        #         self.config.max_iters = min(self.config.max_iters, self.config.max_epochs * len(self.train_set))
+        #     else:
+        #         self.config.max_iters = self.config.max_epochs * len(self.train_set)
+        #     LOG.info(f'MAX EPOCH: {self.config.max_epochs}, set max iters to {self.config.max_iters}')
         
-        self.epoches = round(float(self.config.max_iters) / (len(self.train_set) / self.config.batch_size))
-        if self.epoches < 1:
-            self.epoches = 1
+        # self.epoches = round(float(self.config.max_iters) / (len(self.train_set) / self.config.batch_size))
+        self.epochs = self.config.max_epochs
+        if self.epochs < 1:
+            self.epochs = 1
         self.global_iter = 0
         should_stop = False
         n_edits_batch = []
@@ -488,14 +493,14 @@ class SmiEditTrainerMolEdit(BaseTrainerSmi):
                     self.opt = self.OptimizerClass([p for p in self.model.parameters() if p.requires_grad], lr=self.config.lr)
                     # t5 conditional model change, so we have allow missing dicts, but also only train those parts, keep other disabled
                 self.embedding_memory = [] # each batch has a embedding memory
-                for batch_iter in tqdm(range(self.config.max_iters)):
+                for batch_iter in tqdm(range(self.config.max_epochs)):
                 # add the embedding for memory
                     if batch_iter == 0:
                         self.embedding_memory = self.expertise_embedding(self.model.get_embedding(batch['edit_inner']), batch['edit_inner']['text']['seg_ids']) # 如果我要修改两层的话，我就在最前面一层判断
                     self.global_iter += 1
                     # train step
                     if not self.config.eval_only:
-                        if batch_iter == self.config.max_iters - 1: ## have to change to log last iter when not debugging
+                        if batch_iter == self.config.max_epochs - 1: ## have to change to log last iter when not debugging
                             log_output = True
                         else:
                             log_output = False
@@ -511,7 +516,7 @@ class SmiEditTrainerMolEdit(BaseTrainerSmi):
 
                     
                     #### eval step
-                    if batch_iter == self.config.max_iters - 1:                  
+                    if batch_iter == self.config.max_epochs - 1:                  
                         # val_info = self.validate(steps=self.config.val_steps)
                         # # output info
                         # self.echo(self.global_iter, val_info)

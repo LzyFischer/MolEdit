@@ -2,12 +2,12 @@
 MODE="train"
 MODEL="molfm"
 DEVICE=$1
-EPOCHS=200
+EPOCHS=1
 SAVE_FILE=./assets/text2smi/${MODEL}-smi.txt
 
 python open_biomed/tasks/multi_modal_task/text2smigen.py \
 --device ${DEVICE} \
---config_path ./configs/text2smi/${MODEL}-molt5.json \
+--config_path ./configs/text2smi/${MODEL}-ft.json \
 --dataset chebi-20 \
 --dataset_path ./datasets/molcap/chebi-20 \
 --output_path ./ckpts/finetune_ckpts/text2smi/ \

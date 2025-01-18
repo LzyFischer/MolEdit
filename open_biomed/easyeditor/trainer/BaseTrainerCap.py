@@ -90,7 +90,7 @@ class BaseTrainerCap:
                                        shuffle=False, collate_fn=collate_fn)
 
         # val_batch = next(iter(self.val_loader))
-        # model_.decode(val_batch['edit_inner'], 5, 512)
+        # model_.decode(val_batch['edit_inner'], 5, 128)
 
         if self.config.eval_only:
             # Eval once and quit
@@ -182,36 +182,37 @@ class BaseTrainerCap:
         self.global_iter = 0
 
         assert self.config.max_epochs is not None or self.config.max_iters is not None
-        if self.config.max_epochs is not None:
-            if self.config.max_iters is not None:
-                self.config.max_iters = min(self.config.max_iters, self.config.max_epochs * len(self.train_set))
-            else:
-                self.config.max_iters = self.config.max_epochs * len(self.train_set)
-            if self.config.alg == 'MALMEN':
-                self.config.max_iters = math.ceil(self.config.max_iters / self.config.batch_size)
-            LOG.info(f'MAX EPOCH: {self.config.max_epochs}, set max iters to {self.config.max_iters}')
-        if self.config.alg == 'MALMEN':
-            n_edits_step = math.ceil(self.config.n_edits / self.config.batch_size)
-            if self.config.log_interval % n_edits_step:
-                self.config.log_interval = (self.config.log_interval // n_edits_step) * n_edits_step if self.config.log_interval >= n_edits_step else n_edits_step
-            if self.config.val_interval % n_edits_step:
-                self.config.val_interval = (self.config.val_interval // n_edits_step) * n_edits_step if self.config.val_interval >= n_edits_step else n_edits_step
-        self.epoches = round(float(self.config.max_iters) / (len(self.train_set) / self.config.batch_size))
-        if self.epoches < 1:
-            self.epoches = 1
+        # if self.config.max_epochs is not None:
+        #     if self.config.max_iters is not None:
+        #         self.config.max_iters = min(self.config.max_iters, self.config.max_epochs * len(self.train_set))
+        #     else:
+        #         self.config.max_iters = self.config.max_epochs * len(self.train_set)
+        #     if self.config.alg == 'MALMEN':
+        #         self.config.max_iters = math.ceil(self.config.max_iters / self.config.batch_size)
+        #     LOG.info(f'MAX EPOCH: {self.config.max_epochs}, set max iters to {self.config.max_iters}')
+        # if self.config.alg == 'MALMEN':
+        #     n_edits_step = math.ceil(self.config.n_edits / self.config.batch_size)
+        #     if self.config.log_interval % n_edits_step:
+        #         self.config.log_interval = (self.config.log_interval // n_edits_step) * n_edits_step if self.config.log_interval >= n_edits_step else n_edits_step
+        #     if self.config.val_interval % n_edits_step:
+        #         self.config.val_interval = (self.config.val_interval // n_edits_step) * n_edits_step if self.config.val_interval >= n_edits_step else n_edits_step
+        # self.epochs = round(float(self.config.max_iters) / (len(self.train_set) / self.config.batch_size))
+        self.epochs = self.config.max_epochs
+        if self.epochs < 1:
+            self.epochs = 1
         self.global_iter = 0
         should_stop = False
         n_edits_batch = []
-        for epoch in range(self.epoches):
+        for epoch in range(self.epochs):
             if should_stop:
                 break
             # batch loop
             output_list = []
             for i, batch in tqdm(enumerate(self.train_loader)):
                 self.global_iter += 1
-                if self.global_iter >= self.config.max_iters:
-                    should_stop = True
-                    break
+                # if self.global_iter >= self.config.max_iters:
+                #     should_stop = True
+                #     break
                 # train step
                 if not self.config.eval_only:
                     if self.config.alg == 'MALMEN':  
@@ -326,12 +327,12 @@ class BaseTrainerCap:
         text2mol_scores = []
         scorer = rouge_scorer.RougeScorer(['rouge1', 'rouge2', 'rougeL'])
         for i in range(len(outputs)):
-            output_tokens.append(self.bert_tokenizer.tokenize(outputs[i], truncation=True, max_length=512, padding='max_length'))
+            output_tokens.append(self.bert_tokenizer.tokenize(outputs[i], truncation=True, max_length=128, padding='max_length'))
             output_tokens[i] = list(filter(('[PAD]').__ne__, output_tokens[i]))
             output_tokens[i] = list(filter(('[CLS]').__ne__, output_tokens[i]))
             output_tokens[i] = list(filter(('[SEP]').__ne__, output_tokens[i]))
 
-            gt_tokens.append(self.bert_tokenizer.tokenize(gts[i], truncation=True, max_length=512, padding='max_length'))
+            gt_tokens.append(self.bert_tokenizer.tokenize(gts[i], truncation=True, max_length=128, padding='max_length'))
             gt_tokens[i] = list(filter(('[PAD]').__ne__, gt_tokens[i]))
             gt_tokens[i] = list(filter(('[CLS]').__ne__, gt_tokens[i]))
             gt_tokens[i] = [list(filter(('[SEP]').__ne__, gt_tokens[i]))]

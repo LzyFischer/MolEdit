@@ -33,12 +33,12 @@ def evaluate_pair(outputs, gts, name, args):
     scorer = rouge_scorer.RougeScorer(['rouge1', 'rouge2', 'rougeL'])
     tokenizer = BertTokenizerFast.from_pretrained(args.text2mol_bert_path)
     for i in range(len(outputs)):
-        output_tokens.append(tokenizer.tokenize(outputs[i], truncation=True, max_length=512, padding='max_length'))
+        output_tokens.append(tokenizer.tokenize(outputs[i], truncation=True, max_length=128, padding='max_length'))
         output_tokens[i] = list(filter(('[PAD]').__ne__, output_tokens[i]))
         output_tokens[i] = list(filter(('[CLS]').__ne__, output_tokens[i]))
         output_tokens[i] = list(filter(('[SEP]').__ne__, output_tokens[i]))
 
-        gt_tokens.append(tokenizer.tokenize(gts[i], truncation=True, max_length=512, padding='max_length'))
+        gt_tokens.append(tokenizer.tokenize(gts[i], truncation=True, max_length=128, padding='max_length'))
         gt_tokens[i] = list(filter(('[PAD]').__ne__, gt_tokens[i]))
         gt_tokens[i] = list(filter(('[CLS]').__ne__, gt_tokens[i]))
         gt_tokens[i] = [list(filter(('[SEP]').__ne__, gt_tokens[i]))]
@@ -96,13 +96,14 @@ def train_molcap(train_loader, model, config, device):
 
     # tokenizer
     from transformers import T5Tokenizer
-    T5tokenizer = T5Tokenizer.from_pretrained(config.cfg['network']['text']['model_name_or_path'], max_length=512)
+    T5tokenizer = T5Tokenizer.from_pretrained(config.cfg['network']['text']['model_name_or_path'], max_length=128)
 
     optimizer = torch.optim.Adam([p for p in model.parameters() if p.requires_grad], lr=args.lr, weight_decay=args.weight_decay)
 
     running_loss = AverageMeter()
     step = 0
     original_model = deepcopy(model)
+    original_model.eval()
     for epoch in range(args.epochs):
         logger.info("========Epoch %d========" % (epoch + 1))
         logger.info("Training...")
@@ -128,11 +129,11 @@ def train_molcap(train_loader, model, config, device):
             optimizer.step()
 
             sample_freq = 0.01
-            if (epoch + 1) % config.log_interval == 0 and i % (1 / sample_freq) == 0:
+            if (epoch + 1) % config.log_interval == 0 and i % (1 / sample_freq) == 0 and False: # we don't evaluate during training
                 post_batch_ids = mol["edit_inner"]["text"]["input_ids"]
-                base_ids = original_model.decode_ids(mol["loc"], num_beams=1, max_length=512)
-                post_edit_ids = model.decode_ids(mol["edit_inner"], num_beams=1, max_length=512)
-                post_base_ids = model.decode_ids(mol["loc"], num_beams=1, max_length=512)
+                base_ids = original_model.decode_ids(mol["loc"], num_beams=1, max_length=128)
+                post_edit_ids = model.decode_ids(mol["edit_inner"], num_beams=1, max_length=128)
+                post_base_ids = model.decode_ids(mol["loc"], num_beams=1, max_length=128)
 
                 post_edit_outputs = T5tokenizer.batch_decode(post_edit_ids, num_beams=1, skip_special_tokens=True)
                 gt_outputs = T5tokenizer.batch_decode(post_batch_ids, num_beams=1, skip_special_tokens=True)
@@ -166,9 +167,9 @@ def train_molcap(train_loader, model, config, device):
     for i, mol in tqdm(enumerate(train_loader)):
         mol = ToDevice(mol, device)
         post_batch_ids = mol["edit_inner"]["text"]["input_ids"]
-        base_ids = original_model.decode_ids(mol["loc"], num_beams=1, max_length=512)
-        post_edit_ids = model.decode_ids(mol["edit_inner"], num_beams=1, max_length=512)
-        post_base_ids = model.decode_ids(mol["loc"], num_beams=1, max_length=512)
+        base_ids = original_model.decode_ids(mol["loc"], num_beams=1, max_length=128)
+        post_edit_ids = model.decode_ids(mol["edit_inner"], num_beams=1, max_length=128)
+        post_base_ids = model.decode_ids(mol["loc"], num_beams=1, max_length=128)
 
         post_edit_outputs = T5tokenizer.batch_decode(post_edit_ids, num_beams=1, skip_special_tokens=True)
         gt_outputs = T5tokenizer.batch_decode(post_batch_ids, num_beams=1, skip_special_tokens=True)
@@ -257,7 +258,7 @@ def train_text2smi(train_loader, model, config, device):
 
     # tokenizer
     from transformers import T5Tokenizer
-    T5tokenizer = T5Tokenizer.from_pretrained(config.cfg['network']['smiles']['model_name_or_path'], max_length=512)
+    T5tokenizer = T5Tokenizer.from_pretrained(config.cfg['network']['smiles']['model_name_or_path'], max_length=128)
 
     optimizer = torch.optim.Adam([p for p in model.parameters() if p.requires_grad], lr=args.lr, weight_decay=args.weight_decay)
 
@@ -265,10 +266,11 @@ def train_text2smi(train_loader, model, config, device):
     running_loss = AverageMeter()
     step = 0
     original_model = deepcopy(model)
+    original_model.eval()
     for epoch in range(args.epochs):
         logger.info("========Epoch %d========" % (epoch + 1))
         logger.info("Training...")
-        #model.train()
+        model.train()
 
         all_post_edit_outputs = []
         all_base_outputs = []
@@ -291,12 +293,12 @@ def train_text2smi(train_loader, model, config, device):
             optimizer.step()
 
             sample_freq = 0.01
-            if (epoch + 1) % config.log_interval == 0:
+            if (epoch + 1) % config.log_interval == 0 and False:
                 post_batch_ids = mol["edit_inner"]["text"]["input_ids"]
-                base_ids = original_model.decode_ids(mol["loc"], num_beams=1, max_length=512)
-                post_edit_ids = model.decode_ids(mol["edit_inner"], num_beams=1, max_length=512)
-                post_base_ids = model.decode_ids(mol["loc"], num_beams=1, max_length=512)
-                post_rpr_ids = model.decode_ids(mol['rpr'], num_beams=1, max_length=512)
+                base_ids = original_model.decode_ids(mol["loc"], num_beams=1, max_length=128)
+                post_edit_ids = model.decode_ids(mol["edit_inner"], num_beams=1, max_length=128)
+                post_base_ids = model.decode_ids(mol["loc"], num_beams=1, max_length=128)
+                post_rpr_ids = model.decode_ids(mol['rpr'], num_beams=1, max_length=128)
             
 
                 post_edit_outputs = T5tokenizer.batch_decode(post_edit_ids, num_beams=1, skip_special_tokens=True)
@@ -320,7 +322,7 @@ def train_text2smi(train_loader, model, config, device):
                 logger.info("Steps=%d Training Loss=%.4lf" % (step, running_loss.get_average()))
                 running_loss.reset()
 
-        if (epoch + 1) % config.log_interval == 0:
+        if (epoch + 1) % config.log_interval == 0 and False:
             all_edit_outputs = None
             all_rpr_outputs = None
             evaluate_smi(all_edit_outputs, all_gt_outputs, all_base_outputs, all_post_edit_outputs, all_post_base_outputs, all_rpr_outputs, all_post_rpr_outputs, config.args)
@@ -330,18 +332,21 @@ def train_text2smi(train_loader, model, config, device):
     
     # evaluate model
     model.eval()
+    original_model.eval()
     all_post_edit_outputs = []
     all_base_outputs = []
     all_post_base_outputs = []
     all_gt_outputs = []
     all_post_rpr_outputs = []
     for i, mol in tqdm(enumerate(train_loader)):
+        if i == 2:
+            break
         mol = ToDevice(mol, device)
-        post_batch_ids = mol["edit_inner"]["text"]["input_ids"]
-        base_ids = original_model.decode_ids(mol["loc"], num_beams=1, max_length=512)
-        post_edit_ids = model.decode_ids(mol["edit_inner"], num_beams=1, max_length=512)
-        post_base_ids = model.decode_ids(mol["loc"], num_beams=1, max_length=512)
-        post_rpr_ids = model.decode_ids(mol['rpr'], num_beams=1, max_length=512)
+        post_batch_ids = mol["edit_inner"]["structure"]["input_ids"]
+        base_ids = original_model.decode_ids(mol["loc"], num_beams=1, max_length=128)
+        post_edit_ids = model.decode_ids(mol["edit_inner"], num_beams=1, max_length=128)
+        post_base_ids = model.decode_ids(mol["loc"], num_beams=1, max_length=128)
+        post_rpr_ids = model.decode_ids(mol['rpr'], num_beams=1, max_length=128)
     
 
         post_edit_outputs = T5tokenizer.batch_decode(post_edit_ids, num_beams=1, skip_special_tokens=True)

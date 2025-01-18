@@ -2,14 +2,14 @@
 MODE="train"
 MODEL="molfm"
 DEVICE=$1
-EPOCHS=100
+EPOCHS=1
 WANDB=${2:-"False"}
 
 mkdir ./ckpts/finetune_ckpts/capedit/${MODEL}
 
 python open_biomed/tasks/edit_task/capedit.py \
 --device ${DEVICE} \
---config_path ./configs/capedit/${MODEL}-molt5_moledit.json \
+--config_path ./configs/capedit/${MODEL}-molt5_ft.json \
 --dataset chebi-20 \
 --dataset_path ./datasets/moledit/Wrong2Correct/caption \
 --output_path ./ckpts/finetune_ckpts/molcap/${MODEL}/checkpoint.pth \

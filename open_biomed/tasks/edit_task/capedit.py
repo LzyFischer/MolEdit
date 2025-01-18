@@ -36,7 +36,7 @@ from tasks.edit_task.util_edit import train_molcap
 from utils import AverageMeter, ToDevice, MolCollator
 
 
-from easyeditor.trainer.training_hparams import MENDRMultimodalTrainingHparams
+# from easyeditor.trainer.training_hparams import MENDRMultimodalTrainingHparams
 from easyeditor.trainer.training_hparams import MENDMultimodalTrainingHparams
 from easyeditor.trainer.training_hparams import SERACMultimodalTrainingHparams
 from easyeditor.trainer.training_hparams import FTHyperParams
@@ -44,7 +44,6 @@ from easyeditor.trainer.training_hparams import MolEditTrainingHparams
 
 EDIT_HPARAMS_DICT = {
     'MEND': MENDMultimodalTrainingHparams,
-    'MENDR': MENDRMultimodalTrainingHparams,
     'SERAC': SERACMultimodalTrainingHparams,
     'FT': FTHyperParams,
     'MolEdit': MolEditTrainingHparams
@@ -59,7 +58,7 @@ def add_arguments(parser):
     parser.add_argument("--output_path", type=str, default="./ckpts/edit_ckpts/caption.pth")
     parser.add_argument("--caption_save_path", type=str, default="../assets/capedit/outputs.txt")
     parser.add_argument("--mode", type=str, default="train", choices=["train", "eval"])
-    parser.add_argument("--epochs", type=int, default=10)
+    parser.add_argument("--epochs", type=int, default=1)
     parser.add_argument("--num_workers", type=int, default=1)
     parser.add_argument("--patience", type=int, default=3)
     parser.add_argument("--lr", type=float, default=1e-4)
