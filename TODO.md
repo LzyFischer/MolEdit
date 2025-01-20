@@ -1,5 +1,16 @@
 # 1.17
+## Checklist
+1. MolFM Cap &#x2713;
+
 ## Think
+1. how to have unified configs:
+   1. batch_size
+   2. epochs (max_iter)
+   3. learning rate
+   4. edit which module 
+   5. edit which layer
+   6. whether use specific module (for our model)
+   7. logging method
 
 
 

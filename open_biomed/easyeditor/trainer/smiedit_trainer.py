@@ -47,7 +47,7 @@ class SmiEditTrainer(BaseTrainerSmi):
                 self.model.loc_ids = batch["loc"]["input_ids"]
                 self.model.loc_masks = batch["loc"]["attention_mask"]
         from transformers import T5Tokenizer
-        self.tokenizer = T5Tokenizer.from_pretrained(self.config.cfg['network']['smiles']['model_name_or_path'], max_length=512)
+        self.tokenizer = T5Tokenizer.from_pretrained(self.config.cfg['network']['smiles']['model_name_or_path'], max_length=128)
 
     def edit_step(self, batch, training: bool, log_output: bool = False):
 
@@ -67,9 +67,9 @@ class SmiEditTrainer(BaseTrainerSmi):
                 # edit_outputs = self.model(batch["edit_inner"])
                 # rpr_outputs = self.model(batch['rpr'])
                 # rpr_logits = rpr_outputs.logits
-                # rpr_ids = self.model.decode_ids(batch['rpr'], num_beams=1, max_length=512)
+                # rpr_ids = self.model.decode_ids(batch['rpr'], num_beams=1, max_length=128)
                 # edit ids
-                base_ids = self.original_model.decode_ids(batch["loc"], num_beams=1, max_length=512)
+                base_ids = self.original_model.decode_ids(batch["loc"], num_beams=1, max_length=128)
 
         
         # editing
@@ -103,9 +103,9 @@ class SmiEditTrainer(BaseTrainerSmi):
         if log_output == True:
             #### get ids
             post_batch_ids = batch["edit_inner"]["structure"]["input_ids"]
-            # edit_ids = self.model.decode_ids(batch["edit_inner"], num_beams=5, max_length=512)
-            post_edit_ids = edited_model.decode_ids(batch["edit_inner"], num_beams=1, max_length=512)
-            post_base_ids = edited_model.decode_ids(batch["loc"], num_beams=1, max_length=512)
+            # edit_ids = self.model.decode_ids(batch["edit_inner"], num_beams=5, max_length=128)
+            post_edit_ids = edited_model.decode_ids(batch["edit_inner"], num_beams=1, max_length=128)
+            post_base_ids = edited_model.decode_ids(batch["loc"], num_beams=1, max_length=128)
 
             ####  get output
             # edit_outputs = self.tokenizer.batch_decode(edit_ids, num_beams=5, skip_special_tokens=True)
@@ -117,7 +117,7 @@ class SmiEditTrainer(BaseTrainerSmi):
             post_base_outputs = self.tokenizer.batch_decode(post_base_ids, num_beams=1, skip_special_tokens=True)
             base_outputs = self.tokenizer.batch_decode(base_ids, num_beams=1, skip_special_tokens=True)
             # rephrase
-            post_rpr_ids = edited_model.decode_ids(batch['rpr'], num_beams=1, max_length=512)
+            post_rpr_ids = edited_model.decode_ids(batch['rpr'], num_beams=1, max_length=128)
             post_rpr_outputs = self.tokenizer.batch_decode(post_rpr_ids, skip_special_tokens=True)
             # rpr_outputs = self.tokenizer.batch_decode(rpr_ids, skip_special_tokens=True)
 

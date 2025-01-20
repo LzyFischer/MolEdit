@@ -91,11 +91,11 @@ class BaseTrainerSmi:
                                        shuffle=False, collate_fn=collate_fn)
 
         # train_batch = next(iter(self.train_loader))
-        # model_output = model_.decode(train_batch['edit_inner'], 5, 512)
-        # alg_output = self.model.model.decode(train_batch['edit_inner'], 5, 512)
+        # model_output = model_.decode(train_batch['edit_inner'], 5, 128)
+        # alg_output = self.model.model.decode(train_batch['edit_inner'], 5, 128)
         # pdb.set_trace()
         # from transformers import T5Tokenizer
-        # self.tokenizer = T5Tokenizer.from_pretrained(self.config.cfg['network']['smiles']['model_name_or_path'], max_length=512)
+        # self.tokenizer = T5Tokenizer.from_pretrained(self.config.cfg['network']['smiles']['model_name_or_path'], max_length=128)
         # pdb.set_trace()
 
         if self.config.eval_only:
@@ -186,36 +186,37 @@ class BaseTrainerSmi:
         self.global_iter = 0
 
         assert self.config.max_epochs is not None or self.config.max_iters is not None
-        if self.config.max_epochs is not None:
-            if self.config.max_iters is not None:
-                self.config.max_iters = min(self.config.max_iters, self.config.max_epochs * len(self.train_set))
-            else:
-                self.config.max_iters = self.config.max_epochs * len(self.train_set)
-            if self.config.alg == 'MALMEN':
-                self.config.max_iters = math.ceil(self.config.max_iters / self.config.batch_size)
-            LOG.info(f'MAX EPOCH: {self.config.max_epochs}, set max iters to {self.config.max_iters}')
-        if self.config.alg == 'MALMEN':
-            n_edits_step = math.ceil(self.config.n_edits / self.config.batch_size)
-            if self.config.log_interval % n_edits_step:
-                self.config.log_interval = (self.config.log_interval // n_edits_step) * n_edits_step if self.config.log_interval >= n_edits_step else n_edits_step
-            if self.config.val_interval % n_edits_step:
-                self.config.val_interval = (self.config.val_interval // n_edits_step) * n_edits_step if self.config.val_interval >= n_edits_step else n_edits_step
-        self.epoches = round(float(self.config.max_iters) / (len(self.train_set) / self.config.batch_size))
-        if self.epoches < 1:
-            self.epoches = 1
+        # if self.config.max_epochs is not None:
+        #     if self.config.max_iters is not None:
+        #         self.config.max_iters = min(self.config.max_iters, self.config.max_epochs * len(self.train_set))
+        #     else:
+        #         self.config.max_iters = self.config.max_epochs * len(self.train_set)
+        #     if self.config.alg == 'MALMEN':
+        #         self.config.max_iters = math.ceil(self.config.max_iters / self.config.batch_size)
+        #     LOG.info(f'MAX EPOCH: {self.config.max_epochs}, set max iters to {self.config.max_iters}')
+        # if self.config.alg == 'MALMEN':
+        #     n_edits_step = math.ceil(self.config.n_edits / self.config.batch_size)
+        #     if self.config.log_interval % n_edits_step:
+        #         self.config.log_interval = (self.config.log_interval // n_edits_step) * n_edits_step if self.config.log_interval >= n_edits_step else n_edits_step
+        #     if self.config.val_interval % n_edits_step:
+        #         self.config.val_interval = (self.config.val_interval // n_edits_step) * n_edits_step if self.config.val_interval >= n_edits_step else n_edits_step
+        # self.epochs = round(float(self.config.max_iters) / (len(self.train_set) / self.config.batch_size))
+        self.epochs = self.config.max_epochs
+        if self.epochs < 1:
+            self.epochs = 1
         self.global_iter = 0
         should_stop = False
         n_edits_batch = []
-        for epoch in range(self.epoches):
+        for epoch in range(self.epochs):
             if should_stop:
                 break
             # batch loop
             output_list = []
             for i, batch in tqdm(enumerate(self.train_loader)):
                 self.global_iter += 1
-                if self.global_iter >= self.config.max_iters:
-                    should_stop = True
-                    break
+                # if self.global_iter >= self.config.max_iters:
+                #     should_stop = True
+                #     break
                 # train step
                 if not self.config.eval_only:
                     if self.config.alg == 'MALMEN':  

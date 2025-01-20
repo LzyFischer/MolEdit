@@ -43,7 +43,7 @@ class CapEditTrainer(BaseTrainerCap):
                 self.model.loc_ids = batch["loc"]["input_ids"]
                 self.model.loc_masks = batch["loc"]["attention_mask"]
         from transformers import T5Tokenizer
-        self.tokenizer = T5Tokenizer.from_pretrained(self.config.cfg['network']['text']['model_name_or_path'], max_length=512)
+        self.tokenizer = T5Tokenizer.from_pretrained(self.config.cfg['network']['text']['model_name_or_path'], max_length=128)
 
     def edit_step(self, batch, training: bool, log_output: bool = False):
         self.model.train(training)
@@ -59,7 +59,7 @@ class CapEditTrainer(BaseTrainerCap):
             if log_output == True:
                 # edit_outputs = self.original_model(batch["edit_inner"])
                 # edit ids
-                base_ids = self.original_model.decode_ids(batch["loc"], num_beams=1, max_length=512)
+                base_ids = self.original_model.decode_ids(batch["loc"], num_beams=1, max_length=128)
 
         
         # editing
@@ -90,9 +90,9 @@ class CapEditTrainer(BaseTrainerCap):
 
         if log_output is True:
             post_batch_ids = batch["edit_inner"]["text"]["input_ids"]
-            # edit_ids = self.model.decode_ids(batch["edit_inner"], num_beams=5, max_length=512)
-            post_edit_ids = edited_model.decode_ids(batch["edit_inner"], num_beams=1, max_length=512)
-            post_base_ids = edited_model.decode_ids(batch["loc"], num_beams=1, max_length=512)
+            # edit_ids = self.model.decode_ids(batch["edit_inner"], num_beams=5, max_length=128)
+            post_edit_ids = edited_model.decode_ids(batch["edit_inner"], num_beams=1, max_length=128)
+            post_base_ids = edited_model.decode_ids(batch["loc"], num_beams=1, max_length=128)
             post_edit_outputs = self.tokenizer.batch_decode(post_edit_ids, num_beams=1, skip_special_tokens=True)
             gt_outputs = self.tokenizer.batch_decode(post_batch_ids, num_beams=1, skip_special_tokens=True)
             post_base_outputs = self.tokenizer.batch_decode(post_base_ids, num_beams=1, skip_special_tokens=True)
