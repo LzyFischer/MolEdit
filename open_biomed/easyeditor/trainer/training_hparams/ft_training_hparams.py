@@ -30,11 +30,13 @@ class FTHyperParams(HyperParams):
 
     # Defaults
     batch_size: int = 64
+    val_batch_size: int = 64
     max_length: int = 40
     model_parallel: bool = False
 
     cfg: Any = None
     args: Any = None
+    max_epochs: int = 100
 
     loc: str = None
 
@@ -52,9 +54,14 @@ class FTHyperParams(HyperParams):
                                                 f'alg_name is {config["alg_name"]} ')
 
         if cfg is not None and args is not None:
+            # add 
             config['args'] = args
             config['cfg'] = cfg
-
             # replace
+            config['max_epochs'] = args.epochs
+            config['batch_size'] = args.batch_size
+            config['val_batch_size'] = args.batch_size
+            config['lr'] = args.lr
             config['device'] = int(config['args'].device.split(":")[-1])
+            
         return cls(**config)

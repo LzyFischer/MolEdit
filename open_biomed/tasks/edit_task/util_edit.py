@@ -88,6 +88,27 @@ def train_molcap(train_loader, model, config, device):
     args = config.args
     requires_grad = []
     for k, v in model.named_parameters():
+        if 'attention' in k.lower():
+            v.requires_grad = False
+        else:
+            if config.args.edit_module == 'all': # edit two modules
+                if ('10' in k and 'generate_model' in k) or ('4' in k and 'generate_model' not in k):
+                    v.requires_grad = True
+                else:
+                    v.requires_grad = False
+            elif config.args.edit_module == 'encoder':
+                if '4' in k and 'generate_model' not in k:
+                    v.requires_grad = True
+                else:
+                    v.requires_grad = False
+            elif config.args.edit_module == 'decoder':
+                if '10' in k and 'generate_model' in k:
+                    v.requires_grad = True
+                else:
+                    v.requires_grad = False
+            else:
+                raise NotImplementedError
+
         if v.requires_grad:
             requires_grad.append(k)
     logger.debug("parameters requires grad: %s" % (" ".join(requires_grad)))
@@ -246,10 +267,27 @@ def train_text2smi(train_loader, model, config, device):
     args = config.args
     requires_grad = []
     for k, v in model.named_parameters():
-        if '10' in k:
-            v.requires_grad = True
-        else:
+        if 'attention' in k.lower() or 'layernorm' in k.lower():
             v.requires_grad = False
+        else:
+            if config.args.edit_module == 'all': # edit two modules
+                if '10' in k:
+                    v.requires_grad = True
+                else:
+                    v.requires_grad = False
+            elif config.args.edit_module == 'encoder':
+                if '10' in k and 'generate_model' not in k:
+                    v.requires_grad = True
+                else:
+                    v.requires_grad = False
+            elif config.args.edit_module == 'decoder':
+                if '10' in k and 'generate_model' in k:
+                    v.requires_grad = True
+                else:
+                    v.requires_grad = False
+            else:
+                raise NotImplementedError
+
         if v.requires_grad:
             requires_grad.append(k)
     logger.debug("parameters requires grad: %s" % (" ".join(requires_grad)))
@@ -286,8 +324,8 @@ def train_text2smi(train_loader, model, config, device):
                 post_base_logits = model(mol['loc']).logits
                 # calculate kl-divergence
                 kl_mask = torch.ones(post_base_logits.shape[0], post_base_logits.shape[1]).to(post_base_logits.device)
-                kl_div = kl_loc_loss(base_logits, post_base_logits, kl_mask)
-                loss = loss + kl_div
+                # kl_div = kl_loc_loss(base_logits, post_base_logits, kl_mask)
+                # loss = loss + kl_div
             optimizer.zero_grad()
             loss.backward()
             optimizer.step()
@@ -363,4 +401,5 @@ def train_text2smi(train_loader, model, config, device):
 
     all_edit_outputs = None
     all_rpr_outputs = None
+    pdb.set_trace()
     evaluate_smi(all_edit_outputs, all_gt_outputs, all_base_outputs, all_post_edit_outputs, all_post_base_outputs, all_rpr_outputs, all_post_rpr_outputs, config.args)

@@ -7,12 +7,12 @@ model_class: momu
 tokenizer_class: T5Tokenizer
 tokenizer_name: laituan245/molt5-base-smiles2caption
 inner_params:
-- generate_model.main_model.decoder.block.8.layer.2.DenseReluDense.wi_0.weight
-- generate_model.main_model.decoder.block.8.layer.2.DenseReluDense.wi_1.weight
-- generate_model.main_model.decoder.block.8.layer.2.DenseReluDense.wo.weight
-- generate_model.main_model.decoder.block.9.layer.2.DenseReluDense.wi_0.weight
-- generate_model.main_model.decoder.block.9.layer.2.DenseReluDense.wi_1.weight
-- generate_model.main_model.decoder.block.9.layer.2.DenseReluDense.wo.weight
+- generate_model.main_model.decoder.block.10.layer.2.DenseReluDense.wi_0.weight
+- generate_model.main_model.decoder.block.10.layer.2.DenseReluDense.wi_1.weight
+- generate_model.main_model.decoder.block.10.layer.2.DenseReluDense.wo.weight
+# - generate_model.main_model.decoder.block.9.layer.2.DenseReluDense.wi_0.weight
+# - generate_model.main_model.decoder.block.9.layer.2.DenseReluDense.wi_1.weight
+# - generate_model.main_model.decoder.block.9.layer.2.DenseReluDense.wo.weight
 
 
 # Method
