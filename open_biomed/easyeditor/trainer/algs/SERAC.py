@@ -286,7 +286,7 @@ class SERAC(EditableModel):
         selected_contexts = [cache_contexts[idx.item()] for idx in idxs]
         
 
-        rep_texts = [ctx + inp for ctx, inp in zip(selected_contexts, test_inputs)]
+        rep_texts = [inp for inp in test_inputs]
         rep_input_tokens = self.replacement_tok(rep_texts, return_tensors="pt", padding=True).to(self.config.device)
         if self.edit_mode == 'caption':
             # caption
