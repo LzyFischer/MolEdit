@@ -69,8 +69,7 @@ def add_arguments(parser):
     parser.add_argument("--text2mol_data_path", type=str, default="./assets/molcap/text2mol/")
     parser.add_argument("--text2mol_ckpt_path", type=str, default="./ckpts/fusion_ckpts/text2mol/test_outputfinal_weights.320.pt")
     parser.add_argument("--wandb", type=str, default=False, choices=['True', 'False'])
-
-
+    parser.add_argument("--edit_module", type=str, default='all', choices=['all', 'encoder', 'decoder'])
 
 
 
@@ -148,7 +147,6 @@ if __name__ == "__main__":
             )
 
             trainer.run()
-        
     else:
         if args.mode == "train":        
             trainer = CapEditTrainer(

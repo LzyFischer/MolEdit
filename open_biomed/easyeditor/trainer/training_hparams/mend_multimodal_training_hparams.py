@@ -106,10 +106,17 @@ class MENDMultimodalTrainingHparams(HyperParams):
         assert (config and config['alg'] == 'MEND') or print(f'MENDMultimodalTrainingHyperParams can not load from {hparams_name_or_path}, '
                                                 f'alg_name is {config["alg"]} ')
         
+        # add 
         config['args'] = args
         config['cfg'] = cfg
-
         # replace
+        config['max_epochs'] = args.epochs
+        try:
+            config['batch_size'] = args.train_batch_size
+        except:
+            config['batch_size'] = args.batch_size
+        config['val_batch_size'] = args.batch_size
+        config['lr'] = args.lr
         config['device'] = int(config['args'].device.split(":")[-1])
         
         return cls(**config)

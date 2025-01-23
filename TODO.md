@@ -1,3 +1,8 @@
+# 1.22
+## TODO
+1. unified configs
+
+
 # 1.17
 ## Checklist
 1. MolFM Cap &#x2713;
@@ -11,7 +16,7 @@
    5. edit which layer
    6. whether use specific module (for our model)
    7. logging method
-
+注意layer这有没有用到
 
 
 # 1.16

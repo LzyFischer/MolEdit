@@ -98,12 +98,18 @@ class MolEditTrainingHparams(HyperParams):
 
         assert (config and config['alg'] == 'MolEdit') or print(f'MolEditTrainingHparams can not load from {hparams_name_or_path}, '
                                                 f'alg_name is {config["alg"]} ')
-        
+        # add 
         config['args'] = args
         config['cfg'] = cfg
-
         # replace
+        config['max_epochs'] = args.epochs
         config['device'] = int(config['args'].device.split(":")[-1])
+        try:
+            config['batch_size'] = args.train_batch_size
+        except:
+            config['batch_size'] = args.batch_size
+        config['lr'] = args.lr
+        config['val_batch_size'] = args.batch_size
         
         return cls(**config)
     

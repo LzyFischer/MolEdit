@@ -111,10 +111,11 @@ class SERACMultimodalTrainingHparams(HyperParams):
         assert (config and config['alg_name'] == 'SERAC') or print(f'SERACMultimodalTrainingHyperParams can not load from {hparams_name_or_path}, '
                                                 f'alg_name is {config["alg_name"]} ')
 
+        # add 
         config['args'] = args
         config['cfg'] = cfg
-
         # replace
+        config['max_epochs'] = args.epochs
         config['device'] = int(config['args'].device.split(":")[-1])
 
         return cls(**config)
