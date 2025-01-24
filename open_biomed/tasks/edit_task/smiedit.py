@@ -50,7 +50,7 @@ def add_arguments(parser):
     parser.add_argument("--epochs", type=int, default=10)
     parser.add_argument("--num_workers", type=int, default=1)
     parser.add_argument("--patience", type=int, default=3)
-    parser.add_argument("--lr", type=float, default=1e-3)
+    parser.add_argument("--lr", type=float, default=1e-4)
     parser.add_argument("--weight_decay", type=float, default=0)
     parser.add_argument("--batch_size", type=int, default=16)
     parser.add_argument("--logging_steps", type=int, default=300)
@@ -114,6 +114,11 @@ if __name__ == "__main__":
         # load state_dict
         if 'molfm' in args.config_path:
             state_dict = torch.load('./ckpts/finetune_ckpts/text2smi/molfm/checkpoint.pth', map_location=device)["model_state_dict"]
+            res = model.load_state_dict(state_dict, strict=False)
+            misskeys = [k for k in res.missing_keys if 'lora' not in k]
+            assert len(misskeys) == 0
+        elif 'momu' in args.config_path:
+            state_dict = torch.load('./ckpts/finetune_ckpts/text2smi/momu/checkpoint.pth', map_location=device)["model_state_dict"]
             res = model.load_state_dict(state_dict, strict=False)
             misskeys = [k for k in res.missing_keys if 'lora' not in k]
             assert len(misskeys) == 0

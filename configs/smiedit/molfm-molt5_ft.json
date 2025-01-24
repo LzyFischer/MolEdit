@@ -8,13 +8,13 @@
                 "structure": {
                     "name": "transformer",
                     "transformer_type": "t5",
-                    "model_name_or_path": "laituan245/molt5-base-smiles2caption",
-                    "max_length": 512
+                    "model_name_or_path": "laituan245/molt5-base-caption2smiles",
+                    "max_length": 128
                 },
                 "text": {
                     "name": "TransformerTokenizer",
                     "transformer_type": "bert",
-                    "max_length": 512,
+                    "max_length": 128,
                     "model_name_or_path": "./ckpts/text_ckpts/scibert_scivocab_uncased"
                 }
             }
@@ -22,7 +22,7 @@
     },
     "network": {
         "smiles": {
-            "model_name_or_path": "laituan245/molt5-base-smiles2caption",
+            "model_name_or_path": "laituan245/molt5-base-caption2smiles",
             "transformer_type": "t5"
         },
         "text": {
