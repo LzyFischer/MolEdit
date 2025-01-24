@@ -1,8 +1,8 @@
 #!/bin/bash
 MODE="train"
-MODEL="molfm"
+MODEL="momu"
 DEVICE=$1
-EPOCHS=20
+EPOCHS=40
 WANDB=${2:-"False"}
 
 mkdir ./ckpts/finetune_ckpts/smiedit/${MODEL}
@@ -17,7 +17,7 @@ python open_biomed/tasks/edit_task/smiedit.py \
 --mode ${MODE} \
 --epochs ${EPOCHS} \
 --num_workers 1 \
---batch_size 16 \
+--batch_size 1 \
 --logging_steps 300 \
 --patience 200 \
 --wandb ${WANDB} \

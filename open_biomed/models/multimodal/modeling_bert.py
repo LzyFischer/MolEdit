@@ -224,6 +224,8 @@ class LoRALayer(nn.Module):
             switches = -switches  # -1 = Use MoE, 0 = Skip
             switches = switches.view(batch_size, 1, 1)
             moe_output = moe_output * switches
+        else:
+            moe_output = 0
             
         return moe_output
 

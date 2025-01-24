@@ -138,7 +138,7 @@ def train_molcap(train_loader, model, config, device):
         for i, mol in tqdm(enumerate(train_loader)):
             mol = ToDevice(mol, device)
             loss = model(mol['edit_inner']).loss
-            if hasattr(config, 'loc') and config.loc is not None:
+            if hasattr(config, 'loc') and config.loc is not None and False:
                 base_logits = original_model(mol['loc']).logits.detach()
                 post_base_logits = model(mol['loc']).logits
                 # calculate kl-divergence
@@ -150,7 +150,8 @@ def train_molcap(train_loader, model, config, device):
             optimizer.step()
 
             sample_freq = 0.01
-            if (epoch + 1) % config.log_interval == 0 and i % (1 / sample_freq) == 0 and False: # we don't evaluate during training
+            if (epoch + 1) % config.log_interval == 0 and i % (1 / sample_freq) == 0 or True: # we don't evaluate during training
+                model.eval()
                 post_batch_ids = mol["edit_inner"]["text"]["input_ids"]
                 base_ids = original_model.decode_ids(mol["loc"], num_beams=1, max_length=128)
                 post_edit_ids = model.decode_ids(mol["edit_inner"], num_beams=1, max_length=128)
@@ -165,7 +166,10 @@ def train_molcap(train_loader, model, config, device):
                 all_base_outputs += base_outputs
                 all_post_base_outputs += post_base_outputs
                 all_gt_outputs += gt_outputs
+                all_edit_outputs = None
+                evaluate_cap(all_edit_outputs, all_post_edit_outputs, all_gt_outputs, all_base_outputs, all_post_base_outputs, config.args)
 
+            break
             running_loss.update(loss.detach().cpu().item())
             step += 1
             if step % args.logging_steps == 0:
@@ -267,6 +271,11 @@ def train_text2smi(train_loader, model, config, device):
     args = config.args
     requires_grad = []
     for k, v in model.named_parameters():
+        if '4' in k and 'generate_model' not in k or True:
+            v.requires_grad = True
+        else:
+            v.requires_grad = False
+        continue
         if 'attention' in k.lower() or 'layernorm' in k.lower():
             v.requires_grad = False
         else:
@@ -308,17 +317,19 @@ def train_text2smi(train_loader, model, config, device):
     for epoch in range(args.epochs):
         logger.info("========Epoch %d========" % (epoch + 1))
         logger.info("Training...")
-        model.train()
 
         all_post_edit_outputs = []
         all_base_outputs = []
         all_post_base_outputs = []
         all_gt_outputs = []
         all_post_rpr_outputs = []
+        total_loss = 0
 
         for i, mol in tqdm(enumerate(train_loader)):
+            model.train()
             mol = ToDevice(mol, device)
             loss = model(mol['edit_inner']).loss
+            total_loss += loss.detach().cpu().item()
             if hasattr(config, 'loc') and config.loc is not None:
                 base_logits = original_model(mol['loc']).logits.detach()
                 post_base_logits = model(mol['loc']).logits
@@ -329,36 +340,43 @@ def train_text2smi(train_loader, model, config, device):
             optimizer.zero_grad()
             loss.backward()
             optimizer.step()
-
-            sample_freq = 0.01
-            if (epoch + 1) % config.log_interval == 0 and False:
-                post_batch_ids = mol["edit_inner"]["text"]["input_ids"]
-                base_ids = original_model.decode_ids(mol["loc"], num_beams=1, max_length=128)
-                post_edit_ids = model.decode_ids(mol["edit_inner"], num_beams=1, max_length=128)
-                post_base_ids = model.decode_ids(mol["loc"], num_beams=1, max_length=128)
-                post_rpr_ids = model.decode_ids(mol['rpr'], num_beams=1, max_length=128)
             
 
-                post_edit_outputs = T5tokenizer.batch_decode(post_edit_ids, num_beams=1, skip_special_tokens=True)
-                gt_outputs = T5tokenizer.batch_decode(post_batch_ids, num_beams=1, skip_special_tokens=True)
-                post_base_outputs = T5tokenizer.batch_decode(post_base_ids, num_beams=1, skip_special_tokens=True)
-                base_outputs = T5tokenizer.batch_decode(base_ids, num_beams=1, skip_special_tokens=True)
-                post_rpr_outputs = T5tokenizer.batch_decode(post_rpr_ids, skip_special_tokens=True)
+            sample_freq = 0.01
+            with torch.no_grad():
+                if (epoch + 1) % config.log_interval == 0 or (i == len(train_loader) - 1) or True:
+                    model.eval()
+                    post_batch_ids = mol["edit_inner"]["structure"]["input_ids"]
+                    base_ids = original_model.decode_ids(mol["loc"], num_beams=1, max_length=128)
+                    post_edit_ids = model.decode_ids(mol["edit_inner"], num_beams=1, max_length=128)
+                    post_base_ids = model.decode_ids(mol["loc"], num_beams=1, max_length=128)
+                    post_rpr_ids = model.decode_ids(mol['rpr'], num_beams=1, max_length=128)
+                
+                    post_edit_outputs = T5tokenizer.batch_decode(post_edit_ids, num_beams=1, skip_special_tokens=True)
+                    gt_outputs = T5tokenizer.batch_decode(post_batch_ids, num_beams=1, skip_special_tokens=True)
+                    post_base_outputs = T5tokenizer.batch_decode(post_base_ids, num_beams=1, skip_special_tokens=True)
+                    base_outputs = T5tokenizer.batch_decode(base_ids, num_beams=1, skip_special_tokens=True)
+                    post_rpr_outputs = T5tokenizer.batch_decode(post_rpr_ids, skip_special_tokens=True)
 
-                all_post_edit_outputs += post_edit_outputs
-                all_base_outputs += base_outputs
-                all_post_base_outputs += post_base_outputs
-                all_gt_outputs += gt_outputs
-                all_post_rpr_outputs += post_rpr_outputs
-                all_edit_outputs = None
-                all_rpr_outputs = None
-                evaluate_smi(all_edit_outputs, all_gt_outputs, all_base_outputs, all_post_edit_outputs, all_post_base_outputs, all_rpr_outputs, all_post_rpr_outputs, config.args)
-
+                    all_post_edit_outputs += post_edit_outputs
+                    all_base_outputs += base_outputs
+                    all_post_base_outputs += post_base_outputs
+                    all_gt_outputs += gt_outputs
+                    all_post_rpr_outputs += post_rpr_outputs
+                    all_edit_outputs = None
+                    all_rpr_outputs = None
+                    pdb.set_trace()
+                    evaluate_smi(all_edit_outputs, all_gt_outputs, all_base_outputs, all_post_edit_outputs, all_post_base_outputs, all_rpr_outputs, all_post_rpr_outputs, config.args)
+            
+            break
             running_loss.update(loss.detach().cpu().item())
             step += 1
-            if step % args.logging_steps == 0:
-                logger.info("Steps=%d Training Loss=%.4lf" % (step, running_loss.get_average()))
-                running_loss.reset()
+            # if step % args.logging_steps == 0:
+            #     logger.info("Steps=%d Training Loss=%.4lf" % (step, running_loss.get_average()))
+            #     running_loss.reset()
+        
+        total_loss = total_loss / (i + 1)
+        logger.info("Training Loss=%.4lf" % (total_loss))
 
         if (epoch + 1) % config.log_interval == 0 and False:
             all_edit_outputs = None
@@ -401,5 +419,4 @@ def train_text2smi(train_loader, model, config, device):
 
     all_edit_outputs = None
     all_rpr_outputs = None
-    pdb.set_trace()
     evaluate_smi(all_edit_outputs, all_gt_outputs, all_base_outputs, all_post_edit_outputs, all_post_base_outputs, all_rpr_outputs, all_post_rpr_outputs, config.args)

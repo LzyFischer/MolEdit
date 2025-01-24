@@ -14,6 +14,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 """PyTorch BERT model. """
+import pdb
 
 import math
 import os
@@ -554,7 +555,7 @@ class BertLayer(nn.Module):
         output_attentions=False,
         seg_ids=None,
         switches=None
-    ):
+    ):  
         # decoder uni-directional self-attention cached key/values tuple is at positions 1,2
         self_attn_past_key_value = past_key_value[:2] if past_key_value is not None else None
         self_attention_outputs = self.attention(
@@ -599,7 +600,6 @@ class BertLayer(nn.Module):
         outputs = (layer_output,) + outputs
 
         outputs = outputs + (present_key_value,)
-
         return outputs
 
     def feed_forward_chunk(self, attention_output, seg_ids=None, switches=False):
@@ -639,12 +639,12 @@ class BertEncoder(nn.Module):
         seg_ids=None,
         switches=None
     ):
+        hidden_states.requires_grad = True
         all_hidden_states = () if output_hidden_states else None
         all_self_attentions = () if output_attentions else None
         all_cross_attentions = () if output_attentions and self.config.add_cross_attention else None
 
         next_decoder_cache = () if use_cache else None
-        
                 
         if mode=='text': 
             start_layer = 0

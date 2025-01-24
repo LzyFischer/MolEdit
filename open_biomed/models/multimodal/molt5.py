@@ -31,8 +31,8 @@ class MolT5(MolEncoder, TextEncoder):
         self.output_dim = self.hidden_size
         self.config = config
 
-        self.accelerator = Accelerator()
-        self.main_model, self.tokenizer = self.accelerator.prepare(self.main_model, self.tokenizer)
+        # self.accelerator = Accelerator()
+        # self.main_model, self.tokenizer = self.accelerator.prepare(self.main_model, self.tokenizer)
 
     def forward(self, encoder_outputs, encoder_attention_mask, decoder_attention_mask, labels, switches=None):
         return self.main_model(encoder_outputs=encoder_outputs,attention_mask=encoder_attention_mask,decoder_attention_mask=decoder_attention_mask,labels=labels, switches=switches
@@ -42,7 +42,7 @@ class MolT5(MolEncoder, TextEncoder):
         return self.main_model.encoder(**text).last_hidden_state
 
     def decode(self, encoder_outputs, encoder_attention_mask, num_beams, max_length, switches=None):
-        outputs = self.accelerator.unwrap_model(self.main_model).generate(
+        outputs = self.main_model.generate(
             encoder_outputs = encoder_outputs,  
             attention_mask = encoder_attention_mask, 
             num_beams=num_beams,
@@ -52,7 +52,7 @@ class MolT5(MolEncoder, TextEncoder):
         return self.tokenizer.batch_decode(outputs, skip_special_tokens=True)
     
     def decode_ids(self, encoder_outputs, encoder_attention_mask, num_beams, max_length, switches=None):
-        outputs = self.accelerator.unwrap_model(self.main_model).generate(encoder_outputs = encoder_outputs,  attention_mask = encoder_attention_mask, num_beams=num_beams,max_new_tokens=max_length, switches=switches, use_cache=True)
+        outputs = self.main_model.generate(encoder_outputs = encoder_outputs,  attention_mask = encoder_attention_mask, num_beams=num_beams,max_new_tokens=max_length, switches=switches, use_cache=True)
         return outputs
 
     def encode_mol(self, mol):

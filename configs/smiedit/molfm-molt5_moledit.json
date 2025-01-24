@@ -9,7 +9,7 @@
                 "structure": {
                     "name": "transformer",
                     "transformer_type": "t5",
-                    "model_name_or_path": "laituan245/molt5-base-smiles2caption",
+                    "model_name_or_path": "laituan245/molt5-base-caption2smiles",
                     "max_length": 512
                 },
                 "text": {
@@ -23,7 +23,7 @@
     },
     "network": {
         "smiles": {
-            "model_name_or_path": "laituan245/molt5-base-smiles2caption",
+            "model_name_or_path": "laituan245/molt5-base-caption2smiles",
             "transformer_type": "t5",
             "is_lora": 256,
             "lora_attn_alpha": 1024,

@@ -6,6 +6,7 @@ import torch.nn.functional as F
 from models.base_models import MolEncoder, TextEncoder
 from models.molecule.gnn_graphmvp import GNNGraphMVP
 from models.multimodal.molfm.xbert import BertConfig, BertForMaskedLM
+# from transformers import BertConfig, BertForMaskedLM
 from models.knowledge.transe import TransE
 
 import os
@@ -38,7 +39,7 @@ class MolFM(MolEncoder, TextEncoder):
             drop_ratio=config["drop_ratio"],
             JK="last",
             lora_layer='lora_layer'
-        )
+        ) 
         if "gin_ckpt" in config:
             self.structure_encoder.load_state_dict(torch.load(config["gin_ckpt"]))
         self.structure_proj_head = nn.Linear(config["gin_hidden_dim"], config["projection_dim"])
