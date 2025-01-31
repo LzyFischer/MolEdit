@@ -9,7 +9,7 @@ mkdir ./ckpts/finetune_ckpts/smiedit/${MODEL}
 
 python open_biomed/tasks/edit_task/smiedit.py \
 --device ${DEVICE} \
---config_path ./configs/smiedit/${MODEL}-molt5_ft.json \
+--config_path ./configs/smiedit/${MODEL}-molt5_moledit.json \
 --dataset chebi-20 \
 --dataset_path ./datasets/moledit/Wrong2Correct/smiles  \
 --output_path ./ckpts/finetune_ckpts/text2smi/${MODEL}/checkpoint.pth \
@@ -17,7 +17,8 @@ python open_biomed/tasks/edit_task/smiedit.py \
 --mode ${MODE} \
 --epochs ${EPOCHS} \
 --num_workers 1 \
---batch_size 1 \
+--val_batch_size 2 \
+--lr 1e-4 \
 --logging_steps 300 \
 --patience 200 \
 --wandb ${WANDB} \

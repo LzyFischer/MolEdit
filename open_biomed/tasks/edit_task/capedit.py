@@ -63,13 +63,15 @@ def add_arguments(parser):
     parser.add_argument("--patience", type=int, default=3)
     parser.add_argument("--lr", type=float, default=1e-4)
     parser.add_argument("--weight_decay", type=float, default=0)
-    parser.add_argument("--batch_size", type=int, default=32)
+    parser.add_argument("--batch_size", type=int, default=16)
+    parser.add_argument("--val_batch_size", type=int, default=2)
     parser.add_argument("--logging_steps", type=int, default=300)
     parser.add_argument("--text2mol_bert_path", type=str, default="./ckpts/text_ckpts/scibert_scivocab_uncased/")
     parser.add_argument("--text2mol_data_path", type=str, default="./assets/molcap/text2mol/")
     parser.add_argument("--text2mol_ckpt_path", type=str, default="./ckpts/fusion_ckpts/text2mol/test_outputfinal_weights.320.pt")
-    parser.add_argument("--wandb", type=str, default=False, choices=['True', 'False'])
+    parser.add_argument("--wandb", type=str, default='False', choices=['True', 'False'])
     parser.add_argument("--edit_module", type=str, default='all', choices=['all', 'encoder', 'decoder'])
+    parser.add_argument("--train_log_output", type=str, default='False', choices=['True', 'False'])
 
 
 
@@ -87,6 +89,8 @@ if __name__ == "__main__":
     args = parser.parse_args()
     # str2bool
     args.wandb = True if args.wandb == 'True' else False
+    args.train_log_output = True if args.train_log_output == 'True' else False
+
     device = torch.device(args.device)
 
     config = json.load(open(args.config_path))
@@ -121,13 +125,13 @@ if __name__ == "__main__":
             res = model.load_state_dict(state_dict, strict=False)
             misskeys = [k for k in res.missing_keys if 'lora' not in k]
             assert len(misskeys) == 0
-        else:
-            state_dict = torch.load(args.output_path, map_location=device)["model_state_dict"]
-            res = model.load_state_dict(state_dict, strict=False)
-            misskeys = [k for k in res.missing_keys if 'edit' not in k]
-            unexpkeys = [k for k in res.unexpected_keys if 'edit' not in k]
-            print(f"missing keys: {misskeys}")
-            print(f"unexpected keys: {unexpkeys}")
+        # else:
+        #     state_dict = torch.load(args.output_path, map_location=device)["model_state_dict"]
+        #     res = model.load_state_dict(state_dict, strict=False)
+        #     misskeys = [k for k in res.missing_keys if 'edit' not in k]
+        #     unexpkeys = [k for k in res.unexpected_keys if 'edit' not in k]
+        #     print(f"missing keys: {misskeys}")
+        #     print(f"unexpected keys: {unexpkeys}")
 
         
         # loader data

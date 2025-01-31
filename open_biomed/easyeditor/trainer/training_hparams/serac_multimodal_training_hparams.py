@@ -117,5 +117,7 @@ class SERACMultimodalTrainingHparams(HyperParams):
         # replace
         config['max_epochs'] = args.epochs
         config['device'] = int(config['args'].device.split(":")[-1])
+        config['batch_size'] = args.batch_size
+        config['val_batch_size'] = args.val_batch_size
 
         return cls(**config)

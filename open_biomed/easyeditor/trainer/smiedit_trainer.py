@@ -51,9 +51,8 @@ class SmiEditTrainer(BaseTrainerSmi):
 
     def edit_step(self, batch, training: bool, log_output: bool = False):
 
-        self.model.train(training)
-        self.original_model.train(training)
-
+        # self.model.train(training)
+        # self.original_model.train(training)
         with torch.no_grad():
             # loc ids
             base_outputs = self.original_model(batch["loc"])
@@ -91,10 +90,7 @@ class SmiEditTrainer(BaseTrainerSmi):
             l_loc = kl_loc_loss(base_logits.detach(), post_base_logits, mask=kl_mask)
 
 
-        if self.config.alg == "SERAC_MULTI":
-            l_total_edit = self.config.cedit * l_edit + self.config.cloc * l_loc
-        else:
-            l_total_edit = self.config.cedit * l_edit + self.config.cloc * l_loc
+        l_total_edit = self.config.cedit * l_edit + self.config.cloc * l_loc
 
     
         if training and self.config.alg != 'ft':
@@ -160,6 +156,7 @@ class SmiEditTrainer(BaseTrainerSmi):
         l_total, l_edit, l_loc, l_base, info_dict, output_dict = self.edit_step(
             batch, training=True, log_output=log_output
         )
+        LOG.info(f"l_total: {l_total}, l_edit: {l_edit}, l_loc: {l_loc}, l_base: {l_base}")
 
         if self.global_iter > 0 and self.global_iter % self.config.accumulate_bs == 0:
             grad = torch.nn.utils.clip_grad_norm_(

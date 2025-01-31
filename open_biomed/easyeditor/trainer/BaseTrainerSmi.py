@@ -186,21 +186,7 @@ class BaseTrainerSmi:
         self.global_iter = 0
 
         assert self.config.max_epochs is not None or self.config.max_iters is not None
-        # if self.config.max_epochs is not None:
-        #     if self.config.max_iters is not None:
-        #         self.config.max_iters = min(self.config.max_iters, self.config.max_epochs * len(self.train_set))
-        #     else:
-        #         self.config.max_iters = self.config.max_epochs * len(self.train_set)
-        #     if self.config.alg == 'MALMEN':
-        #         self.config.max_iters = math.ceil(self.config.max_iters / self.config.batch_size)
-        #     LOG.info(f'MAX EPOCH: {self.config.max_epochs}, set max iters to {self.config.max_iters}')
-        # if self.config.alg == 'MALMEN':
-        #     n_edits_step = math.ceil(self.config.n_edits / self.config.batch_size)
-        #     if self.config.log_interval % n_edits_step:
-        #         self.config.log_interval = (self.config.log_interval // n_edits_step) * n_edits_step if self.config.log_interval >= n_edits_step else n_edits_step
-        #     if self.config.val_interval % n_edits_step:
-        #         self.config.val_interval = (self.config.val_interval // n_edits_step) * n_edits_step if self.config.val_interval >= n_edits_step else n_edits_step
-        # self.epochs = round(float(self.config.max_iters) / (len(self.train_set) / self.config.batch_size))
+
         self.epochs = self.config.max_epochs
         if self.epochs < 1:
             self.epochs = 1
@@ -214,48 +200,37 @@ class BaseTrainerSmi:
             output_list = []
             for i, batch in tqdm(enumerate(self.train_loader)):
                 self.global_iter += 1
-                # if self.global_iter >= self.config.max_iters:
-                #     should_stop = True
-                #     break
+
                 # train step
                 if not self.config.eval_only:
-                    if self.config.alg == 'MALMEN':  
-                        n_edits_batch.append(batch)
-                        if len(n_edits_batch) == math.ceil(self.config.n_edits / self.config.batch_size):
-                            train_info = self.model.train(n_edits_batch)
-                            averager.add(train_info)
-                            n_edits_batch = []
+                    if self.config.args.train_log_output:
+                        log_output = True
                     else:
-                        if self.global_iter % self.config.log_interval == 0:
-                            log_output = True
-                        else:
-                            log_output = False
-                        train_info, output_dict = self.train_step(batch, log_output=log_output)
-                        averager.add(train_info)
-                        if log_output:
-                            output_list.append(output_dict)
+                        log_output = False
+                    train_info, output_dict = self.train_step(batch, log_output=log_output)
+                    averager.add(train_info)
+                    if log_output:
+                        output_list.append(output_dict)
 
                     if self.global_iter % self.config.log_interval == False:
                         avg_info = averager.average()
                         averager.reset()
                         self.echo(self.global_iter, avg_info)
                 # eval step
-                if self.global_iter % self.config.val_interval == 0:
-                    if self.config.alg == 'MALMEN':
-                        val_info = self.model.valid(config=self.config, loader=self.val_loader, val_set=self.val_set, steps=self.config.val_steps)
-                    else:
-                        val_info = self.validate(steps=self.config.val_steps)
-                    # output info
-                    self.echo(self.global_iter, val_info)
-                    # save state and early stop
-                    if True:
-                        self.save_state(val_info)  # New best
-                    if stopper.should_stop():
-                        LOG.info(
-                            f"No decrease in {self.config.early_stop_key} for {self.config.early_stop_patience} steps"
-                        )
-                        should_stop = True
-                        break
+                if self.global_iter % self.config.val_interval == 0 or True:
+                    self.model.eval()
+
+                    # val_info = self.validate(steps=self.config.val_steps)
+
+                    # self.echo(self.global_iter, val_info)
+                    # if True:
+                    #     self.save_state(val_info)  # New best
+                    # if stopper.should_stop():
+                    #     LOG.info(
+                    #         f"No decrease in {self.config.early_stop_key} for {self.config.early_stop_patience} steps"
+                    #     )
+                    #     should_stop = True
+                    #     break
                     
                     ### prossess output_list, and generate evaluate info
                     # edit_outputs = [item['edit_output'] for item in output_list]
@@ -274,7 +249,6 @@ class BaseTrainerSmi:
                     rpr_outputs = None
                     post_rpr_outputs = [item['post_rpr_output'] for item in output_list]  
                     post_rpr_outputs = [item for sublist in post_rpr_outputs for item in sublist]
-
                     self.evaluate_smi(edit_outputs, gt_outputs, base_outputs, post_edit_outputs, post_base_outputs, rpr_outputs, post_rpr_outputs)
         
         if not self.config.eval_only:

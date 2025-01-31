@@ -10,12 +10,9 @@ tokenizer_name: laituan245/molt5-base-smiles2caption
 cls_name: distilbert-base-cased 
 cls_class: AutoModel 
 inner_params:
-- generate_model.main_model.decoder.block.8.layer.2.DenseReluDense.wi_0.weight
-- generate_model.main_model.decoder.block.8.layer.2.DenseReluDense.wi_1.weight
-- generate_model.main_model.decoder.block.8.layer.2.DenseReluDense.wo.weight
-- generate_model.main_model.decoder.block.9.layer.2.DenseReluDense.wi_0.weight
-- generate_model.main_model.decoder.block.9.layer.2.DenseReluDense.wi_1.weight
-- generate_model.main_model.decoder.block.9.layer.2.DenseReluDense.wo.weight
+- generate_model.main_model.decoder.block.10.layer.2.DenseReluDense.wi_0.weight
+- generate_model.main_model.decoder.block.10.layer.2.DenseReluDense.wi_1.weight
+- generate_model.main_model.decoder.block.10.layer.2.DenseReluDense.wo.weight
 
 # Method
 alg: SERAC
@@ -57,7 +54,7 @@ log_interval: 2
 val_interval: 2
 early_stop_patience: 30000
 early_stop_key: "loss/total_edit_val"
-eval_only: True
+eval_only: False
 half: False
 save: False
 debug: False

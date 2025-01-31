@@ -111,11 +111,8 @@ class MENDMultimodalTrainingHparams(HyperParams):
         config['cfg'] = cfg
         # replace
         config['max_epochs'] = args.epochs
-        try:
-            config['batch_size'] = args.train_batch_size
-        except:
-            config['batch_size'] = args.batch_size
-        config['val_batch_size'] = args.batch_size
+        config['batch_size'] = args.batch_size
+        config['val_batch_size'] = args.val_batch_size
         config['lr'] = args.lr
         config['device'] = int(config['args'].device.split(":")[-1])
         
