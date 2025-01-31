@@ -50,15 +50,17 @@ def add_arguments(parser):
     parser.add_argument("--epochs", type=int, default=10)
     parser.add_argument("--num_workers", type=int, default=1)
     parser.add_argument("--patience", type=int, default=3)
-    parser.add_argument("--lr", type=float, default=1e-4)
+    parser.add_argument("--lr", type=float, default=1e-5)
     parser.add_argument("--weight_decay", type=float, default=0)
     parser.add_argument("--batch_size", type=int, default=16)
+    parser.add_argument("--val_batch_size", type=int, default=1)
     parser.add_argument("--logging_steps", type=int, default=300)
     parser.add_argument("--text2mol_bert_path", type=str, default="../ckpts/text_ckpts/scibert_scivocab_uncased/")
     parser.add_argument("--text2mol_data_path", type=str, default="../assets/molcap/text2mol/")
     parser.add_argument("--text2mol_ckpt_path", type=str, default="../ckpts/fusion_ckpts/text2mol/test_outputfinal_weights.320.pt")
     parser.add_argument("--wandb", type=str, default=False, choices=['True', 'False'])
     parser.add_argument("--edit_module", type=str, default='all', choices=['all', 'encoder', 'decoder'])
+    parser.add_argument("--train_log_output", type=str, default='False', choices=['True', 'False'])
 
 
 from easyeditor.trainer.training_hparams import MENDMultimodalTrainingHparams
@@ -80,6 +82,8 @@ if __name__ == "__main__":
         datefmt="%m/%d/%Y %H:%M:%S",
         level=logging.INFO,
     )
+    # set random seed
+    torch.manual_seed(0)
     
     # load config
     parser = argparse.ArgumentParser()
@@ -87,6 +91,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     # str2bool
     args.wandb = True if args.wandb == 'True' else False
+    args.train_log_output = True if args.train_log_output == 'True' else False
     device = torch.device(args.device)
 
     config = json.load(open(args.config_path))

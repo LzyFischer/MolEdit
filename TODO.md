@@ -1,3 +1,60 @@
+# 1.31 
+## Think
+1. batch_size 不一致，但是即使loss很小了，但是效果还是不好
+
+
+
+# 1.30
+## Think
+1. 没有grad的可能原因
+   1. switches 没有打开，只有lora的问题，所以和输入没有关系
+
+
+# 1.29 
+## Think
+1. 把表戴上，所以就能更加精准的把控时间
+2. 现在nan的问题解决了，为什么会发生呢？为什么之前的效果没问题呢？
+
+
+
+# 1.28
+## Think
+1. 数据量很少都有问题，那么更少呢？就只有几个的话
+2. 观察：很长时间之后才能有效果上的提升，只有一个数据点在训练20个epoch才能有明显的效果
+3. 方法idea
+   1. 改变超参数：cedit，batch_size, lr, 修改的weights，lr_lr, local_nn, MEND, 
+4. lr在basetrainercap里面是config。lr，但是在MEND里面是lr_lr和edit_lr
+5. nan的原因
+   1. explode grad，是哪一个造成的？MoE，训练部分？
+   2. lora
+
+
+# 1.27
+## Think
+1. 1e-4 不稳定，lr会导致一部分影响 -》 但是最好的lr不能有一个效果
+2. 是dataset数据量的问题吗？
+
+
+
+# 1.25
+## Think
+1. lr too small, different model has different lr?
+2. 为什么效果这么差？
+   1. 可能不是MEND的问题，是capedit写错了，是不是cap的model的问题
+      1. MEND在smile edit非常正常
+
+# 1.24
+## Modify
+1. train_loader shuffle
+2. save state of MEND
+3. log_output True
+## Think
+1. possible reason for not performing well
+   1. loss calculation wrong
+   2. model wrong?
+   3. the parameter not good (lr too big, )
+
+
 # 1.13
 ## Think
 1. possible reason for the low performance

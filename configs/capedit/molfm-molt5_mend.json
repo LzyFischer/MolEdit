@@ -45,8 +45,7 @@
             },
             "output_dim": 300,
             "init_checkpoint": "./ckpts/fusion_ckpts/molfm.pth",
-            "param_key": "model",
-            "stop_grad": false
+            "param_key": "model"
         },
         "text": {
             "model_name_or_path":"laituan245/molt5-base-smiles2caption"

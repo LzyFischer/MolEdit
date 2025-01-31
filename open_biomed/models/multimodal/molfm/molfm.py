@@ -31,14 +31,13 @@ class MolFM(MolEncoder, TextEncoder):
             self.lora_layer = config["lora_layer"]
         except:
             self.lora_layer = False
-
         self.structure_encoder = GNNGraphMVP(
             num_layer=config["gin_num_layers"],
             emb_dim=config["gin_hidden_dim"],
             gnn_type="gin",
             drop_ratio=config["drop_ratio"],
             JK="last",
-            lora_layer='lora_layer'
+            lora_layer=self.lora_layer
         ) 
         if "gin_ckpt" in config:
             self.structure_encoder.load_state_dict(torch.load(config["gin_ckpt"]))

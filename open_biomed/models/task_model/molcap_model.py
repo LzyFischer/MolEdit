@@ -77,13 +77,14 @@ class GraphEnhancedMolCapModel(nn.Module):
         self.use_node_embeds = False
 
     def forward(self, mol, switches=None):
-        h, encoder_attention_mask = self.encode(mol)
+        h, encoder_attention_mask = self.encode(mol, switches=switches)
         labels = mol["text"]["input_ids"].masked_fill(~mol["text"]["attention_mask"].bool(), -100)
         return self.generate_model(
             encoder_outputs=h,
             encoder_attention_mask=encoder_attention_mask,
             decoder_attention_mask=mol["text"]["attention_mask"],
-            labels=labels
+            labels=labels,
+            switches=switches
         )
 
     def decode(self, mol, num_beams, max_length, switches=None):

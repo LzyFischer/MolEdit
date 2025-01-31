@@ -1,15 +1,15 @@
 #!/bin/bash
 MODE="train"
-MODEL="molfm"
+MODEL="momu"
 DEVICE=$1
-EPOCHS=20
+EPOCHS=100
 WANDB=${2:-"False"}
 
 mkdir ./ckpts/finetune_ckpts/capedit/${MODEL}
 
 python open_biomed/tasks/edit_task/capedit.py \
 --device ${DEVICE} \
---config_path ./configs/capedit/${MODEL}-molt5_ft.json \
+--config_path ./configs/capedit/${MODEL}-molt5_serac.json \
 --dataset chebi-20 \
 --dataset_path ./datasets/moledit/Wrong2Correct/caption \
 --output_path ./ckpts/finetune_ckpts/molcap/${MODEL}/checkpoint.pth \
@@ -17,7 +17,7 @@ python open_biomed/tasks/edit_task/capedit.py \
 --mode ${MODE} \
 --epochs ${EPOCHS} \
 --num_workers 1 \
---batch_size 2 \
+--batch_size 1 \
 --logging_steps 300 \
 --patience 200 \
 --wandb ${WANDB} \

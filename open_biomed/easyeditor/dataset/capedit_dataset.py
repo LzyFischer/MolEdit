@@ -94,8 +94,6 @@ class CheBI_20_CapEdit(Dataset, ABC):
             mol = featurizer(record['SMILES'], skip=['text'])
             seg_ids = self.get_segment_ids(record['SMILES'])
             # build description
-            # description = ''.join(record['description'].keys())
-            # text_pred = featurizer(description, skip=['structure'])
             try: # if succeed, correct2wrong
                 description_target = ''.join(record['corrupted_description'].keys())
             except:

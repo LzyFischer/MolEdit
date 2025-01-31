@@ -104,12 +104,9 @@ class MolEditTrainingHparams(HyperParams):
         # replace
         config['max_epochs'] = args.epochs
         config['device'] = int(config['args'].device.split(":")[-1])
-        try:
-            config['batch_size'] = args.train_batch_size
-        except:
-            config['batch_size'] = args.batch_size
+        config['batch_size'] = args.batch_size
+        config['val_batch_size'] = args.val_batch_size
         config['lr'] = args.lr
-        config['val_batch_size'] = args.batch_size
         
         return cls(**config)
     

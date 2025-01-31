@@ -196,10 +196,9 @@ class CapEditTrainerMolEdit(BaseTrainerCap):
             if log_output == True:
                 base_ids = self.original_model.decode_ids(batch["loc"], num_beams=1, max_length=128) # this is super slow
 
-
         # generate postedit outputs and get ids
         with torch.set_grad_enabled(training):
-            train_switches = -torch.ones(batch["edit_inner"]["text"]["input_ids"].shape[0]).to(self.config.device)
+            train_switches = torch.ones(batch["edit_inner"]["text"]["input_ids"].shape[0]).to(self.config.device)
             post_edit_outputs = self.model(batch["edit_inner"], switches=train_switches)
             # generate postedit for target
             post_edit_logits = post_edit_outputs.logits
@@ -247,7 +246,7 @@ class CapEditTrainerMolEdit(BaseTrainerCap):
         info_dict['loss/edit'] = l_edit.item()
         info_dict['loss/loc'] = l_loc.item()
         # info_dict["time/edit"] = edit_time
-        info_dict["loc/acc"] = sum(post_base_logits_softmax_top_k.view(-1) == base_logits_softmax_top_k.view(-1))/post_base_logits_softmax_top_k.view(-1).shape[0]
+        info_dict["loc/acc"] = (sum(post_base_logits_softmax_top_k.view(-1) == base_logits_softmax_top_k.view(-1))/post_base_logits_softmax_top_k.view(-1).shape[0]).item()
         
         l_base = torch.tensor(0.0)
         l_total = l_total_edit + self.config.cbase * l_base
@@ -310,7 +309,7 @@ class CapEditTrainerMolEdit(BaseTrainerCap):
           f"Step {prog} outer_acc: {outer_acc} inner_acc: {inner_acc} it_time: {elapsed:.4f} loc_acc: {loc_acc}"
         )
 
-    def cal_switches(self, batch_one_type_input):
+    def cal_switches(self, batch_one_type_input, threshold=0.8):
         embeddings = self.expertise_embedding(self.model.get_embedding(batch_one_type_input), batch_one_type_input['structure']['seg_ids'], retain_shape=True) # [batch_size, seg, embedding_dim]
         batch_size = len(embeddings)
         switches = torch.ones(batch_size, dtype=torch.long, device=embeddings[0].device)
@@ -328,10 +327,10 @@ class CapEditTrainerMolEdit(BaseTrainerCap):
                 dim=-1
             )  # Output: [num_segments, num_edits]
 
-            segment_switches = -(similarity_matrix.max(dim=1).values > 0.5).long() 
+            segment_switches = (similarity_matrix.max(dim=1).values > threshold).long() 
 
-            if (segment_switches == 0).all():
-                switches[batch_idx] == 0
+            if (segment_switches == 0).any():
+                switches[batch_idx] = 0
         
         # for embeddings_each_sample in embeddings:
         #     for embedding in embeddings_each_sample:
@@ -436,11 +435,9 @@ class CapEditTrainerMolEdit(BaseTrainerCap):
             output_list = []
             for i, batch in tqdm(enumerate(self.val_loader)):
                 self.model = copy.deepcopy(self.original_model)
-                # self.model = torch.compile(self.model)
-                # define the grad from the lora, which layer has the lora?
+
                 for n, p in self.model.named_parameters():
-                    if  not ("lora" in n ):
-                        # and ".{}.weight".format(self.model.config.lora_expert_num-1) in n
+                    if not ("lora" in n):
                         p.requires_grad = False
                 # def print_modules_with_grad(model):
                 #     print("Modules with Gradients Enabled:")
@@ -449,7 +446,7 @@ class CapEditTrainerMolEdit(BaseTrainerCap):
                 #         if param.requires_grad:
                 #             print(name)
                 # print_modules_with_grad(self.model)
-                # optimizer renew
+
                 if not self.config.eval_only:
                     self.OptimizerClass = getattr(torch.optim, self.config.opt)
                     LOG.info(f"Building optimizer {self.OptimizerClass} with lr {self.config.lr} for batch {i}")

@@ -44,6 +44,14 @@ class BaseTrainerCap:
         from util.alg_train_dict import ALG_TRAIN_DICT
         self.alg_module = ALG_TRAIN_DICT[config.alg.upper()]
         LOG.info(f"Loading class {config.alg.upper()} from module {self.alg_module}")
+
+        # requires_grad
+        for name, param in model_.named_parameters():
+            if name in config.inner_params:
+                param.requires_grad = True
+            else:
+                param.requires_grad = False
+
         self.model = self.alg_module(model_, config, lambda: copy.deepcopy(model_))
 
         self.config = config
@@ -174,29 +182,14 @@ class BaseTrainerCap:
             wandb.run.name = self.config.model_name
         else:
             wandb.init(mode='disabled')
-
         averager = RunningStatAverager("train")
         stopper = EarlyStopper(
             self.config.early_stop_patience, self.config.early_stop_key
         )
         self.global_iter = 0
 
+
         assert self.config.max_epochs is not None or self.config.max_iters is not None
-        # if self.config.max_epochs is not None:
-        #     if self.config.max_iters is not None:
-        #         self.config.max_iters = min(self.config.max_iters, self.config.max_epochs * len(self.train_set))
-        #     else:
-        #         self.config.max_iters = self.config.max_epochs * len(self.train_set)
-        #     if self.config.alg == 'MALMEN':
-        #         self.config.max_iters = math.ceil(self.config.max_iters / self.config.batch_size)
-        #     LOG.info(f'MAX EPOCH: {self.config.max_epochs}, set max iters to {self.config.max_iters}')
-        # if self.config.alg == 'MALMEN':
-        #     n_edits_step = math.ceil(self.config.n_edits / self.config.batch_size)
-        #     if self.config.log_interval % n_edits_step:
-        #         self.config.log_interval = (self.config.log_interval // n_edits_step) * n_edits_step if self.config.log_interval >= n_edits_step else n_edits_step
-        #     if self.config.val_interval % n_edits_step:
-        #         self.config.val_interval = (self.config.val_interval // n_edits_step) * n_edits_step if self.config.val_interval >= n_edits_step else n_edits_step
-        # self.epochs = round(float(self.config.max_iters) / (len(self.train_set) / self.config.batch_size))
         self.epochs = self.config.max_epochs
         if self.epochs < 1:
             self.epochs = 1
@@ -208,53 +201,42 @@ class BaseTrainerCap:
                 break
             # batch loop
             output_list = []
+            epoch_loss = 0
             for i, batch in tqdm(enumerate(self.train_loader)):
                 self.global_iter += 1
-                # if self.global_iter >= self.config.max_iters:
-                #     should_stop = True
-                #     break
+
                 # train step
                 if not self.config.eval_only:
-                    if self.config.alg == 'MALMEN':  
-                        n_edits_batch.append(batch)
-                        if len(n_edits_batch) == math.ceil(self.config.n_edits / self.config.batch_size):
-                            train_info = self.model.train(n_edits_batch)
-                            averager.add(train_info)
-                            n_edits_batch = []
+                    if self.config.args.train_log_output:
+                        log_output = True
                     else:
-                        if self.global_iter % self.config.log_interval == 0:
-                            log_output = True
-                        else:
-                            log_output = False
-                        train_info, output_dict = self.train_step(batch, log_output=log_output)
-                        averager.add(train_info)
-                        if log_output:
-                            output_list.append(output_dict)
+                        log_output = False
+                    train_info, output_dict = self.train_step(batch, log_output=log_output)
+                    epoch_loss += train_info['l_total']
+                    if log_output:
+                        output_list.append(output_dict)
+                    
+                    # clear cache
+                    torch.cuda.empty_cache()
 
-                    if self.global_iter % self.config.log_interval == 0:
-                        avg_info = averager.average()
-                        averager.reset()
-                        self.echo(self.global_iter, avg_info)
+            epoch_loss /= (i + 1)
+            LOG.info(f"Epoch {epoch} loss: {epoch_loss}")
                 # eval step
-                if self.global_iter % self.config.val_interval == 0 and False:
-                    if self.config.alg == 'MALMEN':
-                        val_info = self.model.valid(config=self.config, loader=self.val_loader, val_set=self.val_set, steps=self.config.val_steps)
-                    else:
-                        val_info = self.validate(steps=self.config.val_steps)
-                    # output info
-                    self.echo(self.global_iter, val_info)
-                    # save state and early stop
-                    if True:
-                        self.save_state(val_info)  # New best
-                    if stopper.should_stop():
-                        LOG.info(
-                            f"No decrease in {self.config.early_stop_key} for {self.config.early_stop_patience} steps"
-                        )
-                        should_stop = True
-                        break
-                    # end of epoch, prossess output_list, and generate evaluate info
-                    # edit_outputs = [item['edit_output'] for item in output_list]
-                    # edit_outputs = [item for sublist in edit_outputs for item in sublist]
+            if epoch % self.config.val_interval == 0:
+                self.model.eval()
+
+                val_info = self.validate(steps=self.config.val_steps, log=True)
+
+                if True:
+                    self.save_state(val_info)  # New best
+                # if stopper.should_stop():
+                #     LOG.info(
+                #         f"No decrease in {self.config.early_stop_key} for {self.config.early_stop_patience} steps"
+                #     )
+                #     should_stop = True
+                #     break
+                
+                if self.config.args.train_log_output:
                     edit_outputs = None
                     post_edit_outputs = [item['post_edit_output'] for item in output_list]
                     post_edit_outputs = [item for sublist in post_edit_outputs for item in sublist]
@@ -265,8 +247,6 @@ class BaseTrainerCap:
                     post_base_outputs = [item['post_base_output'] for item in output_list]
                     post_base_outputs = [item for sublist in post_base_outputs for item in sublist]
 
-                    self.model.train(True)
-                    pdb.set_trace()
                     self.evaluate_cap(edit_outputs, post_edit_outputs, gt_outputs, base_outputs, post_base_outputs)
 
         if not self.config.eval_only:
@@ -295,11 +275,7 @@ class BaseTrainerCap:
 
         # final evaluation
         val_steps = self.config.val_steps if self.config.debug else None
-        if self.config.alg == 'MALMEN':
-            val_info = self.model.valid(log=True, steps=val_steps, config=self.config, loader=self.val_loader, val_set=self.val_set)
-        else:
-            val_info = self.validate(log=True, steps=val_steps)
-        self.echo(self.global_iter, val_info, pretty=True)
+        val_info = self.validate(log=True, steps=val_steps)
 
         if self.config.results_dir is not None:
             results_path = f"{self.config.results_dir}/results.json"

@@ -72,7 +72,7 @@ class CapEditTrainer(BaseTrainerCap):
             post_edit_outputs = edited_model(batch["edit_inner"])
             post_edit_logits = post_edit_outputs.logits
 
-            l_edit = post_edit_outputs["loss"]            
+            l_edit = post_edit_outputs.loss           
             
             # generate postedit for locality
             post_base_outputs = edited_model(batch["loc"])
@@ -81,10 +81,7 @@ class CapEditTrainer(BaseTrainerCap):
             l_loc = kl_loc_loss(base_logits.detach(), post_base_logits, mask=kl_mask)
 
 
-        if self.config.alg == "SERAC_MULTI":
-            l_total_edit = self.config.cedit * l_edit + self.config.cloc * l_loc
-        else:
-            l_total_edit = self.config.cedit * l_edit + self.config.cloc * l_loc
+        l_total_edit = self.config.cedit * l_edit + self.config.cloc * l_loc
         if training and self.config.alg != 'ft':
             safe_backward(l_total_edit, self.model.outer_parameters(), self.config.accumulate_bs, allow_unused=True)
 
@@ -111,7 +108,7 @@ class CapEditTrainer(BaseTrainerCap):
         
         l_base = torch.tensor(0.0)
         l_total = l_total_edit + self.config.cbase * l_base
-
+        
         info_dict["loss/total"] = l_total.item()
         info_dict["loss/total_edit"] = l_total_edit.item()
         info_dict["memory/alloc_max"] = torch.cuda.max_memory_allocated()
@@ -136,6 +133,8 @@ class CapEditTrainer(BaseTrainerCap):
         l_total, l_edit, l_loc, l_base, info_dict, output_dict = self.edit_step(
             batch, training=True, log_output=log_output
         )
+        LOG.info(f"l_total: {l_total}, l_edit: {l_edit}, l_loc: {l_loc}, l_base: {l_base}")
+        info_dict["l_total"] = l_total.item()
 
         if self.global_iter > 0 and self.global_iter % self.config.accumulate_bs == 0:
             grad = torch.nn.utils.clip_grad_norm_(
@@ -158,18 +157,20 @@ class CapEditTrainer(BaseTrainerCap):
 
         return info_dict, output_dict
 
-    def _inline_validation_log(self, step, stats, start_time, steps):
+    def _inline_validation_log(self, step, output_list, start_time, steps):
         elapsed = (time.time() - start_time) / (step + 1)
-        prog = f"{step+1}/{steps}".ljust(20)
-        inner_acc = f"{stats['loss/edit_val']:<12.5f}"
-        outer_acc = f"{stats['loss/loc_val']:<12.5f}"
-        # image_acc = f"{stats['image_rephrase/acc_val']:<12.5f}"
-        loc_acc = f"{stats['loc/acc_val']:<12.5f}"
-        # loc_image_acc = f"{stats['image_loc/acc_val']:<12.5f}"
-
-        LOG.info(
-          f"Step {prog} outer_acc: {outer_acc} inner_acc: {inner_acc} it_time: {elapsed:.4f} loc_acc: {loc_acc}"
-        )
+        edit_outputs = None
+        post_edit_outputs = [item['post_edit_output'] for item in output_list]
+        post_edit_outputs = [item for sublist in post_edit_outputs for item in sublist]
+        gt_outputs = [item['gt_output'] for item in output_list]
+        gt_outputs = [item for sublist in gt_outputs for item in sublist]
+        base_outputs = [item['base_output'] for item in output_list]
+        base_outputs = [item for sublist in base_outputs for item in sublist]
+        post_base_outputs = [item['post_base_output'] for item in output_list]
+        post_base_outputs = [item for sublist in post_base_outputs for item in sublist]
+        
+        print(f"Validation Step: {step+1}/{steps}")
+        self.evaluate_cap(edit_outputs, post_edit_outputs, gt_outputs, base_outputs, post_base_outputs)
 
     def validate(self, steps=None, log: bool = False):
         if steps is None or steps > len(self.val_set):
@@ -189,36 +190,17 @@ class CapEditTrainer(BaseTrainerCap):
             averager.add(info_dict)
             output_list.append(output_dict)
 
-            if (
-                log
-                and (val_step + 1) % self.config.log_interval == 0
-            ):
+            if (log):
                 self._inline_validation_log(
-                    val_step, averager.average(), start_time, steps
+                    val_step, output_list, start_time, steps
                 )
 
         if log:
-            self._inline_validation_log(val_step, averager.average(), start_time, steps)
+            self._inline_validation_log(val_step, output_list, start_time, steps)
         elapsed = time.time() - start_time
         stats = averager.average()
         stats["eval_time/elapsed"] = elapsed
         stats["eval_time/average"] = elapsed / steps
-
-        # end of epoch, prossess output_list, and generate evaluate info
-        # edit_outputs = [item['edit_output'] for item in output_list]
-        # edit_outputs = [item for sublist in edit_outputs for item in sublist]
-        edit_outputs = None
-        post_edit_outputs = [item['post_edit_output'] for item in output_list]
-        post_edit_outputs = [item for sublist in post_edit_outputs for item in sublist]
-        gt_outputs = [item['gt_output'] for item in output_list]
-        gt_outputs = [item for sublist in gt_outputs for item in sublist]
-        base_outputs = [item['base_output'] for item in output_list]
-        base_outputs = [item for sublist in base_outputs for item in sublist]
-        post_base_outputs = [item['post_base_output'] for item in output_list]
-        post_base_outputs = [item for sublist in post_base_outputs for item in sublist]
-
-        self.evaluate_cap(edit_outputs, post_edit_outputs, gt_outputs, base_outputs, post_base_outputs)
-
 
         return stats
         

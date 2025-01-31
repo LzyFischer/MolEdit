@@ -182,7 +182,6 @@ class LoRALayer(nn.Module):
     def forward(self, x, seg_ids=None, switches=None):
         batch_size, seq_length, _ = x.shape
         moe_output = torch.zeros(batch_size, seq_length, self.out_features, device=x.device)
-        pdb.set_trace()
         if seg_ids is None:
             raise ValueError("seg_ids must be provided for segment-based MoE!")
 
@@ -221,7 +220,7 @@ class LoRALayer(nn.Module):
 
         # Step 6: Apply switches (if provided)
         if switches is not None:
-            switches = -switches  # -1 = Use MoE, 0 = Skip
+            switches = switches  # -1 = Use MoE, 0 = Skip
             switches = switches.view(batch_size, 1, 1)
             moe_output = moe_output * switches
         else:

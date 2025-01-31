@@ -424,4 +424,19 @@ def get_segment_ids(segmentor, model, batch_text):
         # use > 0.5 as standard
         seg_ids = torch.sigmoid(seg_ids)
         seg_ids = (seg_ids > 0.5).long()
-    return seg_ids
+
+        segment_ids = []
+        for i, text in enumerate(batch_text['text']['input_ids']):
+            seg_id = []
+            region = 0
+            for j, token in enumerate(batch_text['text']['input_ids'][i]):
+                if token == 0:
+                    seg_id.append(-1)
+                else:
+                    if seg_ids[i, j] == 1:
+                        region += 1
+                    seg_id.append(region)
+            segment_ids.append(seg_id)
+    segment_ids = torch.tensor(segment_ids)
+
+    return segment_ids

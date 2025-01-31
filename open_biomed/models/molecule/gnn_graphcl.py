@@ -6,6 +6,8 @@ from torch_geometric.nn import global_add_pool, global_mean_pool, global_max_poo
 import torch.nn.functional as F
 from torch_scatter import scatter_add
 from torch_geometric.nn.inits import glorot, zeros
+from torch_geometric.data import Data, Batch
+from torch_geometric.utils import to_dense_batch
 
 from models.base_models import MolEncoder
 import pdb
@@ -270,7 +272,7 @@ class MLPAdapterLayer(nn.Module):
 
         # Optionally apply switches
         if switches is not None:
-            switches = switches.view(batch_size, seq_length, 1)
+            switches = switches.view(batch_size, 1, 1)
             moe_output = moe_output * switches
 
         return moe_output
@@ -361,7 +363,7 @@ class GNNGraphCL(nn.Module):
 
             if self.lora_layer and layer == self.lora_layer and switches is not None:
                 dense_h, mask = to_dense_batch(h_list[layer], batch)
-                dense_h = self.moe_adapter(dense_h, seg_ids=seg_ids, switches=switches)
+                dense_h = self.lora_adapter(dense_h, seg_ids=seg_ids, switches=switches)
                 h = dense_h[mask] + h
 
             h_list.append(h)

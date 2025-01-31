@@ -417,19 +417,19 @@ class MoELoRALayer(nn.Module):
 
         # Initialize LoRA layers
         for i in range(self.lora_expert_num):
-            nn.init.zeros_(self.lora_A[i].weight)
-            # nn.init.zeros_(self.lora_A2[i].weight)
+            self.lora_A[i].weight.data.normal_(mean=0.0, std=0.02)
             self.lora_B[i].weight.data.zero_()
-            # self.lora_B2[i].weight.data.zero_()
 
         # Dropout layers for LoRA regularization
         self.lora_dropout_layer = nn.Dropout(config.lora_dropout) if config.lora_dropout > 0 else None
         self.lora_r_dropout_layer = nn.Dropout(config.lora_r_dropout) if config.lora_r_dropout > 0 else None
 
         # **Gating Network (Selects Experts per Token)**
-        self.gate_lora = nn.Linear(config.d_model, self.lora_expert_num)
-        # init gate
-        nn.init.xavier_uniform_(self.gate_lora.weight)
+        self.gate_lora = nn.Linear(config.d_model, self.lora_expert_num, bias=True)
+        # init
+        # nn.init.xavier_uniform_(self.gate_lora.weight)
+        self.gate_lora.weight.data.fill_(1.0) 
+        self.gate_lora.bias.data.fill_(1.0)
 
     def forward(self, hidden_states, switches=None):
         """
@@ -450,7 +450,7 @@ class MoELoRALayer(nn.Module):
         moe_output = torch.zeros_like(hidden_states)
 
         # **Step 3: Compute MoE Outputs for Selected Experts**
-        for i in range(top_k):
+        for i in range(top_k): # top_k = 1
             expert_idx = top_k_indices[:, :, i]  # Expert ID per token [batch, seq]
             expert_weight = top_k_weights[:, :, i].unsqueeze(-1)  # Weighting factor [batch, seq, 1]
 
@@ -486,7 +486,7 @@ class MoELoRALayer(nn.Module):
         moe_output = moe_output * (self.lora_attn_alpha / self.is_lora)
 
         if switches is not None:
-            switches = -switches  # -1 = use MoE, 0 = disable
+            switches = switches  # -1 = use MoE, 0 = disable
             switches = switches.view(batch_size, 1, 1)
             moe_output = moe_output * switches
 
@@ -515,6 +515,8 @@ class T5LayerFF(nn.Module):
             self.moe_lora = None
 
     def forward(self, hidden_states, switches=None):
+        # torch.isnan(hidden_states).any()
+        # pdb.set_trace()
         forwarded_states = self.layer_norm(hidden_states)
         forwarded_states = self.DenseReluDense(
             forwarded_states)
@@ -522,6 +524,9 @@ class T5LayerFF(nn.Module):
             hidden_states = hidden_states + self.dropout(forwarded_states) + self.moe_lora(hidden_states, switches)
         else:
             hidden_states = hidden_states + self.dropout(forwarded_states)
+        if torch.isnan(hidden_states).any():
+            pdb.set_trace()
+        # pdb.set_trace()
         return hidden_states
 
 
@@ -1300,7 +1305,6 @@ class T5Stack(T5PreTrainedModel):
                         hidden_states.device)
             if output_hidden_states:
                 all_hidden_states = all_hidden_states + (hidden_states,)
-
             layer_outputs = layer_module(
                 hidden_states,
                 attention_mask=extended_attention_mask,
@@ -1812,7 +1816,6 @@ class T5ForConditionalGeneration(T5PreTrainedModel):
 
         use_cache = use_cache if use_cache is not None else self.config.use_cache
         return_dict = return_dict if return_dict is not None else self.config.use_return_dict
-
         if encoder_outputs is None:
             # Convert encoder inputs in embeddings if needed
             encoder_outputs = self.encoder(
@@ -1823,7 +1826,7 @@ class T5ForConditionalGeneration(T5PreTrainedModel):
                 output_attentions=output_attentions,
                 output_hidden_states=output_hidden_states,
                 return_dict=return_dict,
-                switches=None
+                switches=switches
             )
 
         elif return_dict and not isinstance(encoder_outputs, BaseModelOutput):
@@ -1954,7 +1957,7 @@ class T5ForConditionalGeneration(T5PreTrainedModel):
                 output_attentions=output_attentions,
                 output_hidden_states=output_hidden_states,
                 return_dict=return_dict,
-                switches=None
+                switches=switches
             )
 
         elif return_dict and not isinstance(encoder_outputs, BaseModelOutput):
