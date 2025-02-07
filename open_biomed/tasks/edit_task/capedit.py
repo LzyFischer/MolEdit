@@ -41,12 +41,14 @@ from easyeditor.trainer.training_hparams import MENDMultimodalTrainingHparams
 from easyeditor.trainer.training_hparams import SERACMultimodalTrainingHparams
 from easyeditor.trainer.training_hparams import FTHyperParams
 from easyeditor.trainer.training_hparams import MolEditTrainingHparams
+from easyeditor.trainer.training_hparams import GRACETrainingHparams
 
 EDIT_HPARAMS_DICT = {
     'MEND': MENDMultimodalTrainingHparams,
     'SERAC': SERACMultimodalTrainingHparams,
     'FT': FTHyperParams,
-    'MolEdit': MolEditTrainingHparams
+    'MolEdit': MolEditTrainingHparams,
+    'GRACE': GRACETrainingHparams
 }
 
 def add_arguments(parser):
