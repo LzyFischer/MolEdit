@@ -83,7 +83,7 @@ class CapEditTrainer(BaseTrainerCap):
 
 
         l_total_edit = self.config.cedit * l_edit + self.config.cloc * l_loc
-        if training and self.config.alg != 'ft':
+        if training and self.config.alg.lower() not in ('ft', 'grace'):
             safe_backward(l_total_edit, self.model.outer_parameters(), self.config.accumulate_bs, allow_unused=True)
 
         if log_output is True:

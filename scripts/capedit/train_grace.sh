@@ -2,10 +2,10 @@
 MODE="train"
 MODEL="momu"
 DEVICE=$1
-EPOCHS=100
+EPOCHS=2
 WANDB=${2:-"False"}
 
-mkdir ./ckpts/finetune_ckpts/capedit/${MODEL}
+mkdir ./ckpts/finetune_ckpts/capedit/GRACE/${MODEL}
 
 python open_biomed/tasks/edit_task/capedit.py \
 --device ${DEVICE} \
@@ -17,10 +17,12 @@ python open_biomed/tasks/edit_task/capedit.py \
 --mode ${MODE} \
 --epochs ${EPOCHS} \
 --num_workers 1 \
---batch_size 1 \
+--num_workers 2 \
+--batch_size 2 \
 --logging_steps 300 \
 --patience 200 \
 --wandb ${WANDB} \
+--lr 1e-5 \
 --text2mol_bert_path ./ckpts/text_ckpts/scibert_scivocab_uncased/ \
 --text2mol_data_path ./assets/molcap/text2mol/ \
 --text2mol_ckpt_path ./ckpts/fusion_ckpts/text2mol/test_outputfinal_weights.320.pt

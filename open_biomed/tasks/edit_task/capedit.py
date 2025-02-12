@@ -1,3 +1,4 @@
+import pdb
 import logging
 logger = logging.getLogger(__name__)
 
@@ -31,6 +32,7 @@ from easyeditor.dataset.capedit_dataset import SUPPORTED_CAPEDIT_DATASET
 from models.multimodal.text2mol import Text2MolMLP
 from easyeditor.trainer.capedit_trainer import CapEditTrainer
 from easyeditor.trainer.capedit_trainer_moledit import CapEditTrainerMolEdit
+from easyeditor.trainer.capedit_trainer_grace import CapEditTrainerGRACE
 from tasks.edit_task.util_edit import train_molcap
 
 from utils import AverageMeter, ToDevice, MolCollator
@@ -107,7 +109,7 @@ if __name__ == "__main__":
     # load model and knowledge editing model
     """load the model and load the pretrained weights"""
     
-    if 'ft' in edit_model_name.lower() or 'moledit' in edit_model_name.lower():
+    if 'ft' in edit_model_name.lower() or 'moledit' in edit_model_name.lower() or 'grace' in edit_model_name.lower():
         if hasattr(args, 'wandb') and args.wandb:
             wandb.init(project="moledit", config=training_hparams)
             wandb.run.name = training_hparams.model_name
@@ -142,9 +144,14 @@ if __name__ == "__main__":
         val_loader = DataLoader(eval_dataset, batch_size=training_hparams.batch_size,
                                        shuffle=False, collate_fn=eval_dataset.collate_fn)
 
-        
         if 'ft' in edit_model_name.lower():
             train_molcap(val_loader, model, training_hparams, args.device)
+        elif 'grace' in edit_model_name.lower():
+            trainer = CapEditTrainerGRACE(
+                config=training_hparams,
+                train_set=train_dataset,
+                val_set=eval_dataset
+            )
         else:
             trainer = CapEditTrainerMolEdit(
                 config=training_hparams,
@@ -152,7 +159,7 @@ if __name__ == "__main__":
                 val_set=eval_dataset
             )
 
-            trainer.run()
+        trainer.run()
     else:
         if args.mode == "train":        
             trainer = CapEditTrainer(

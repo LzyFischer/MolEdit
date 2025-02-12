@@ -54,6 +54,8 @@ class GRACETrainingHparams(HyperParams):
     val_init: str
     val_train: str
     val_reg: str
+    n_iter: int
+    eps_expand: str
 
 
     shared: bool

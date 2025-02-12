@@ -22,11 +22,13 @@ lr: 1e-2
 dist_fn: euc # euc, mmd, cos
 replacement: replace_last
 num_pert: 8
-val_init: cold # cold, warm
+val_init: warm # cold, warm
 val_train: sgd # sgd, pert
 val_reg: None # early
+n_iter: 30
+eps_expand: coverage
 
-edit_lr: 1
+edit_lr: 1e-4
 lr_lr: 1e-4
 lr_scale: 1.0
 seed: 42
