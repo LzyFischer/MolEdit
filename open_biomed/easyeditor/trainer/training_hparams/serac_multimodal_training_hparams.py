@@ -119,5 +119,6 @@ class SERACMultimodalTrainingHparams(HyperParams):
         config['device'] = int(config['args'].device.split(":")[-1])
         config['batch_size'] = args.batch_size
         config['val_batch_size'] = args.val_batch_size
+        config['cedit'] = config['args'].cedit
 
         return cls(**config)

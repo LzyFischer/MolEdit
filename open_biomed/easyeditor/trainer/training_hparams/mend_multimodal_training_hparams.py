@@ -115,6 +115,7 @@ class MENDMultimodalTrainingHparams(HyperParams):
         config['val_batch_size'] = args.val_batch_size
         config['lr'] = args.lr
         config['device'] = int(config['args'].device.split(":")[-1])
+        config['cedit'] = config['args'].cedit
         
         return cls(**config)
     

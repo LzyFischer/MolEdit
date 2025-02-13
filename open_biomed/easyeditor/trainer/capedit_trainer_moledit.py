@@ -35,12 +35,16 @@ from torch.nn import functional as F
 LOG = logging.getLogger(__name__)
 
 
+
+
 class CapEditTrainerMolEdit(BaseTrainerCap):
     def __init__(self, config, train_set: Dataset, val_set: Dataset):
         # super().__init__(config, train_set, val_set)
         LOG.info(f'Config: {config}')
         model_ = get_model(config)
         self.config = config
+        self.config.cfg['expert_weights_encoder'] = []
+        self.config.cfg['expert_weights_decoder'] = []
 
         # from util.alg_train_dict import ALG_TRAIN_DICT
         # self.alg_module = ALG_TRAIN_DICT[config.alg.upper()]
@@ -114,7 +118,7 @@ class CapEditTrainerMolEdit(BaseTrainerCap):
         if not (self.config.debug and not self.config.save) and not os.path.exists(model_dir):
             os.makedirs(model_dir)
         safe_model_name = self.config.model_name.split("/")[-1]  # Make sure no slashes
-        self.save_path = f"{model_dir}/{safe_model_name}"
+        self.save_path = f"{model_dir}/{str(self.config.args.seed)}_{safe_model_name}"
 
         self.start_time = formatted_timestamp()
 
@@ -130,6 +134,10 @@ class CapEditTrainerMolEdit(BaseTrainerCap):
         self.bert_tokenizer = BertTokenizerFast.from_pretrained(self.config.args.text2mol_bert_path)
 
         self.embedding_memory = []
+
+
+        self.switches = [None, None]
+        self.switch_choices = []
         
 
     # def load_state_dict(self, state_dict, strict: bool = True):
@@ -199,7 +207,8 @@ class CapEditTrainerMolEdit(BaseTrainerCap):
         # generate postedit outputs and get ids
         with torch.set_grad_enabled(training):
             train_switches = torch.ones(batch["edit_inner"]["text"]["input_ids"].shape[0]).to(self.config.device)
-            post_edit_outputs = self.model(batch["edit_inner"], switches=train_switches)
+            self.switches[1] = train_switches
+            post_edit_outputs = self.model(batch["edit_inner"], switches=self.switches)
             # generate postedit for target
             post_edit_logits = post_edit_outputs.logits
             l_edit = post_edit_outputs.loss         
@@ -208,7 +217,7 @@ class CapEditTrainerMolEdit(BaseTrainerCap):
             #         print(name)
             # pdb.set_trace()
             # generate postedit for locality # could consider change label to output before editing
-            post_base_outputs = self.model(batch["loc"], switches=train_switches)
+            post_base_outputs = self.model(batch["loc"], switches=self.switches)
             post_base_logits = post_base_outputs.logits
             kl_mask = torch.ones(post_base_logits.shape[0], post_base_logits.shape[1]).to(post_base_logits.device)
             l_loc = kl_loc_loss(base_logits.detach(), post_base_logits, mask=kl_mask)
@@ -219,14 +228,16 @@ class CapEditTrainerMolEdit(BaseTrainerCap):
         # if training and self.config.alg != 'ft':
             # safe_backward(l_total_edit, self.model.outer_parameters(), self.config.accumulate_bs, allow_unused=True)
 
-        if log_output == True:
+        if log_output:
             #### get ids
-            post_gt_ids = batch["edit_inner"]["text"]["input_ids"]
+            post_gt_ids = batch["edit_inner"]["text"]["input_ids"][:, :128]
             # edit_ids = self.model.decode_ids(batch["edit_inner"], num_beams=5, max_length=128)
             edit_switches = self.cal_switches(batch["edit_inner"])
-            post_edit_ids = self.model.decode_ids(batch["edit_inner"], num_beams=1, max_length=128, switches=edit_switches)
+            self.switches[1] = edit_switches
+            post_edit_ids = self.model.decode_ids(batch["edit_inner"], num_beams=1, max_length=128, switches=self.switches)
             base_switches = self.cal_switches(batch["loc"])
-            post_base_ids = self.model.decode_ids(batch["loc"], num_beams=1, max_length=128, switches=base_switches)
+            self.switches[1] = base_switches
+            post_base_ids = self.model.decode_ids(batch["loc"], num_beams=1, max_length=128, switches=self.switches)
             ####  get output
             # edit_outputs = self.tokenizer.batch_decode(edit_ids, num_beams=5, skip_special_tokens=True)
             post_edit_outputs = self.tokenizer.batch_decode(post_edit_ids, num_beams=1, skip_special_tokens=True)
@@ -236,6 +247,9 @@ class CapEditTrainerMolEdit(BaseTrainerCap):
             # locality
             post_base_outputs = self.tokenizer.batch_decode(post_base_ids, num_beams=1, skip_special_tokens=True)
             base_outputs = self.tokenizer.batch_decode(base_ids, num_beams=1, skip_special_tokens=True)
+            LOG.info(f"edit_switches: {edit_switches}, base_switches: {base_switches}")
+            self.switch_choices.append((edit_switches.cpu(), base_switches.cpu()))
+            torch.save(self.switch_choices, f"results/switches/capedit/{self.config.model_name}/{self.config.args.switch_type}/{self.config.args.seed}_{self.global_iter}.pt")
 
 
         # logging info dict
@@ -309,10 +323,31 @@ class CapEditTrainerMolEdit(BaseTrainerCap):
           f"Step {prog} outer_acc: {outer_acc} inner_acc: {inner_acc} it_time: {elapsed:.4f} loc_acc: {loc_acc}"
         )
 
-    def cal_switches(self, batch_one_type_input, threshold=0.8):
-        embeddings = self.expertise_embedding(self.model.get_embedding(batch_one_type_input), batch_one_type_input['structure']['seg_ids'], retain_shape=True) # [batch_size, seg, embedding_dim]
+    def cal_switches(self, batch_one_type_input, threshold=0.9):
+        embeddings = self.expertise_embedding(self.original_model.get_embedding(batch_one_type_input), batch_one_type_input['structure']['seg_ids'], retain_shape=True) # [batch_size, seg, embedding_dim]
         batch_size = len(embeddings)
         switches = torch.ones(batch_size, dtype=torch.long, device=embeddings[0].device)
+        if self.config.args.switch_type == "No":
+            return switches
+        elif self.config.args.switch_type == "Origin":
+            for batch_idx in range(batch_size):
+                segment_embeddings = embeddings[batch_idx]
+                segment_count = segment_embeddings.shape[0]
+
+                if segment_count == 0:
+                    continue
+
+                # Compute cosine similarity with embedding_memory for this sample
+                similarity_matrix = F.cosine_similarity(
+                    segment_embeddings[:].unsqueeze(0),  # [num_segments, 1, embedding_dim]
+                    self.embedding_memory[:].unsqueeze(0),  # [1, num_edits, embedding_dim]
+                    dim=-1
+                )  # Output: [num_segments, num_edits]
+                segment_switches = (similarity_matrix.max(dim=1).values > threshold).long() 
+            return switches
+
+
+
         for batch_idx in range(batch_size):
             segment_embeddings = embeddings[batch_idx]
             segment_count = segment_embeddings.shape[0]
@@ -437,8 +472,21 @@ class CapEditTrainerMolEdit(BaseTrainerCap):
                 self.model = copy.deepcopy(self.original_model)
 
                 for n, p in self.model.named_parameters():
-                    if not ("lora" in n):
-                        p.requires_grad = False
+                    if self.config.args.edit_module == 'all':
+                        if not ("lora" in n):
+                            p.requires_grad = False
+                        else:
+                            p.requires_grad = True
+                    elif self.config.args.edit_module == 'encoder':
+                        if not ("lora" in n) or "generate_model" in n:
+                            p.requires_grad = False
+                        else:
+                            p.requires_grad = True
+                    elif self.config.args.edit_module == 'decoder':
+                        if not ("lora" in n) or not "generate_model" in n:
+                            p.requires_grad = False
+                        else:
+                            p.requires_grad = True
                 # def print_modules_with_grad(model):
                 #     print("Modules with Gradients Enabled:")
                 #     print("-" * 40)
@@ -446,6 +494,7 @@ class CapEditTrainerMolEdit(BaseTrainerCap):
                 #         if param.requires_grad:
                 #             print(name)
                 # print_modules_with_grad(self.model)
+                # pdb.set_trace()
 
                 if not self.config.eval_only:
                     self.OptimizerClass = getattr(torch.optim, self.config.opt)
@@ -456,13 +505,18 @@ class CapEditTrainerMolEdit(BaseTrainerCap):
                 for batch_iter in tqdm(range(self.config.max_epochs)):
                 # add the embedding for memory
                     if batch_iter == 0:
-                        self.embedding_memory = self.expertise_embedding(self.model.get_embedding(batch['edit_inner']), batch['edit_inner']['structure']['seg_ids']) # 如果我要修改两层的话，我就在最前面一层判断
+                        self.embedding_memory = self.expertise_embedding(self.original_model.get_embedding(batch['edit_inner']), batch['edit_inner']['structure']['seg_ids']) # 如果我要修改两层的话，我就在最前面一层判断
                     self.global_iter += 1
                     # train step
                     if not self.config.eval_only:
                         if batch_iter == self.config.max_epochs - 1: ## have to change to log last iter when not debugging
                             log_output = True
+                            # self.config.moe_save_flag = True
+                            # self.config.sample_id = i
+                            self.switches[0] = i
                         else:
+                            # self.config.moe_save_flag = False
+                            self.switches[0] = -1
                             log_output = False
                         train_info, output_dict = self.train_step(batch, log_output=log_output) # fine-tune step, do not need switches
                         averager.add(train_info)
@@ -505,6 +559,7 @@ class CapEditTrainerMolEdit(BaseTrainerCap):
         
         if not self.config.eval_only:
             LOG.info(f"Training complete after {self.global_iter+1} steps.")
+        
         if not self.config.final_eval:
             return
 
@@ -547,6 +602,10 @@ class CapEditTrainerMolEdit(BaseTrainerCap):
     def expertise_embedding(self, embeddings, seg_ids=None, retain_shape=False):
         batch_size, seq_length, embedding_size = embeddings.shape
         aggregated_embeddings = []
+
+        if self.config.args.switch_type == "Origin":
+            aggregated_embeddings = embeddings.mean(dim=1)
+            return aggregated_embeddings
         
         if retain_shape == False:
             for batch_idx in range(batch_size):

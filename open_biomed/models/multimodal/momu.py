@@ -12,16 +12,16 @@ import pdb
 
 
 class MoMuTextEncoder(nn.Module):
-    def __init__(self, pretrained=True, model_name_or_path=None, use_num_layers=-1, dropout=0.0, config=None):
+    def __init__(self, pretrained=True, model_name_or_path=None, use_num_layers=-1, dropout=0.0, config=None, all_config=None):
         super(MoMuTextEncoder, self).__init__()
         if pretrained:  # if use pretrained scibert model
             self.main_model = BertModel.from_pretrained(model_name_or_path)
         else:
             bert_config = BertConfig(vocab_size=31090, )
             try:
-                bert_config.update({'lora_layer': config['lora_layer']})
+                bert_config.update({'lora_layer': config['lora_layer'], 'moe_lora': config['moe_lora'], 'all_config': all_config})
             except:
-                bert_config.update({'lora_layer': None})
+                bert_config.update({'lora_layer': None, 'moe_lora': config['moe_lora'], 'all_config': all_config})
             self.main_model = BertModel(bert_config)
 
         self.dropout = nn.Dropout(dropout)
@@ -41,7 +41,7 @@ class MoMuTextEncoder(nn.Module):
         return logits
 
 class MoMu(MolEncoder, TextEncoder):
-    def __init__(self, config):
+    def __init__(self, config, all_config):
         super(MoMu, self).__init__()
 
         self.gin_hidden_dim = config["gin_hidden_dim"]
@@ -65,10 +65,11 @@ class MoMu(MolEncoder, TextEncoder):
             gnn_type='gin',
             drop_ratio=self.drop_ratio,
             JK='last',
-            lora_layer=self.lora_layer
+            lora_layer=self.lora_layer,
+            all_config=all_config
         )
 
-        self.text_encoder = MoMuTextEncoder(pretrained=False, dropout=self.bert_dropout, use_num_layers=-1 if "use_num_layers" not in config else config["use_num_layers"], config=config)
+        self.text_encoder = MoMuTextEncoder(pretrained=False, dropout=self.bert_dropout, use_num_layers=-1 if "use_num_layers" not in config else config["use_num_layers"], config=config, all_config=all_config)
 
         self.graph_proj_head = nn.Sequential(
             nn.Linear(self.gin_hidden_dim, self.gin_hidden_dim),
@@ -102,7 +103,7 @@ class MoMu(MolEncoder, TextEncoder):
         return logits_per_graph, logits_per_text, loss
 
     def encode_mol(self, structure, proj=True, return_node_feats=False, switches=None, seg_ids=None):
-        mol_feats, node_feats = self.graph_encoder(structure, switches=None, seg_ids=seg_ids)
+        mol_feats, node_feats = self.graph_encoder(structure, switches=switches, seg_ids=seg_ids)
         if proj:
             mol_feats = self.graph_proj_head(mol_feats)
             node_feats = self.graph_proj_head(node_feats)

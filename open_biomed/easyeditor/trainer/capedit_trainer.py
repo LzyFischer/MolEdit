@@ -86,7 +86,7 @@ class CapEditTrainer(BaseTrainerCap):
             safe_backward(l_total_edit, self.model.outer_parameters(), self.config.accumulate_bs, allow_unused=True)
 
         if log_output is True:
-            post_batch_ids = batch["edit_inner"]["text"]["input_ids"]
+            post_batch_ids = batch["edit_inner"]["text"]["input_ids"][:, :128]
             # edit_ids = self.model.decode_ids(batch["edit_inner"], num_beams=5, max_length=128)
             post_edit_ids = edited_model.decode_ids(batch["edit_inner"], num_beams=1, max_length=128)
             post_base_ids = edited_model.decode_ids(batch["loc"], num_beams=1, max_length=128)

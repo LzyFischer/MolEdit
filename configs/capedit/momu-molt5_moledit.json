@@ -50,7 +50,7 @@
             "lora_attn_alpha": 1024,
             "lora_dropout": 0.0,
             "lora_r_dropout": 0.0,
-            "lora_expert_num": 4,
+            "lora_expert_num": 5,
             "lora_layer": 10
         }
     }

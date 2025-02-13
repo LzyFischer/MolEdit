@@ -97,7 +97,7 @@ def train_molcap(train_loader, model, config, device):
                 else:
                     v.requires_grad = False
             elif config.args.edit_module == 'encoder':
-                if '4' in k and 'generate_model' not in k:
+                if ('4' in k and 'generate_model' not in k) or ('10' in k and 'generate_model' not in k):
                     v.requires_grad = True
                 else:
                     v.requires_grad = False
@@ -138,13 +138,13 @@ def train_molcap(train_loader, model, config, device):
         for i, mol in tqdm(enumerate(train_loader)):
             mol = ToDevice(mol, device)
             loss = model(mol['edit_inner']).loss
-            if hasattr(config, 'loc') and config.loc is not None and False:
+            if config.args.loc is True:
                 base_logits = original_model(mol['loc']).logits.detach()
                 post_base_logits = model(mol['loc']).logits
                 # calculate kl-divergence
                 kl_mask = torch.ones(post_base_logits.shape[0], post_base_logits.shape[1]).to(post_base_logits.device)
                 kl_div = kl_loc_loss(base_logits, post_base_logits, kl_mask)
-                loss = loss + 10 * kl_div
+                loss = config.args.cedit * loss + kl_div
             optimizer.zero_grad()
             loss.backward()
             total_loss += loss.detach().cpu().item()
@@ -282,7 +282,7 @@ def train_text2smi(train_loader, model, config, device):
                 else:
                     v.requires_grad = False
             elif config.args.edit_module == 'encoder':
-                if '4' in k and 'generate_model' not in k:
+                if ('4' in k and 'generate_model' not in k) or ('10' in k and 'generate_model' not in k):
                     v.requires_grad = True
                 else:
                     v.requires_grad = False
@@ -326,13 +326,13 @@ def train_text2smi(train_loader, model, config, device):
             mol = ToDevice(mol, device)
             loss = model(mol['edit_inner']).loss
             total_loss += loss.detach().cpu().item()
-            if hasattr(config, 'loc') and config.loc is not None and False:
+            if config.args.loc is True:
                 base_logits = original_model(mol['loc']).logits.detach()
                 post_base_logits = model(mol['loc']).logits
                 # calculate kl-divergence
                 kl_mask = torch.ones(post_base_logits.shape[0], post_base_logits.shape[1]).to(post_base_logits.device)
                 kl_div = kl_loc_loss(base_logits, post_base_logits, kl_mask)
-                loss = loss + kl_div
+                loss = config.args.cedit * loss + kl_div
             optimizer.zero_grad()
             loss.backward()
             optimizer.step()
@@ -389,8 +389,6 @@ def train_text2smi(train_loader, model, config, device):
     all_gt_outputs = []
     all_post_rpr_outputs = []
     for i, mol in tqdm(enumerate(train_loader)):
-        if i == 1:
-            break
         mol = ToDevice(mol, device)
         post_batch_ids = mol["edit_inner"]["structure"]["input_ids"]
         base_ids = original_model.decode_ids(mol["loc"], num_beams=1, max_length=128)

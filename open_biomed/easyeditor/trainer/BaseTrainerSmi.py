@@ -198,6 +198,7 @@ class BaseTrainerSmi:
                 break
             # batch loop
             output_list = []
+            epoch_loss = 0
             for i, batch in tqdm(enumerate(self.train_loader)):
                 self.global_iter += 1
 
@@ -208,33 +209,29 @@ class BaseTrainerSmi:
                     else:
                         log_output = False
                     train_info, output_dict = self.train_step(batch, log_output=log_output)
-                    averager.add(train_info)
+                    epoch_loss += train_info['l_total']
                     if log_output:
                         output_list.append(output_dict)
+                    torch.cuda.empty_cache()
 
-                    if self.global_iter % self.config.log_interval == False:
-                        avg_info = averager.average()
-                        averager.reset()
-                        self.echo(self.global_iter, avg_info)
+            epoch_loss /= (i + 1)
+            LOG.info(f"Epoch {epoch} loss: {epoch_loss}")
                 # eval step
-                if self.global_iter % self.config.val_interval == 0 or True:
-                    self.model.eval()
+            if epoch % self.config.val_interval == 0:
+                self.model.eval()
 
-                    # val_info = self.validate(steps=self.config.val_steps)
+                val_info = self.validate(steps=self.config.val_steps, log=True)
 
-                    # self.echo(self.global_iter, val_info)
-                    # if True:
-                    #     self.save_state(val_info)  # New best
-                    # if stopper.should_stop():
-                    #     LOG.info(
-                    #         f"No decrease in {self.config.early_stop_key} for {self.config.early_stop_patience} steps"
-                    #     )
-                    #     should_stop = True
-                    #     break
-                    
-                    ### prossess output_list, and generate evaluate info
-                    # edit_outputs = [item['edit_output'] for item in output_list]
-                    # edit_outputs = [item for sublist in edit_outputs for item in sublist]
+                if True:
+                    self.save_state(val_info)  # New best
+                # if stopper.should_stop():
+                #     LOG.info(
+                #         f"No decrease in {self.config.early_stop_key} for {self.config.early_stop_patience} steps"
+                #     )
+                #     should_stop = True
+                #     break
+                
+                if self.config.args.train_log_output:
                     edit_outputs = None
                     post_edit_outputs = [item['post_edit_output'] for item in output_list]
                     post_edit_outputs = [item for sublist in post_edit_outputs for item in sublist]
@@ -277,11 +274,7 @@ class BaseTrainerSmi:
         
         # final evaluation
         val_steps = self.config.val_steps if self.config.debug else None
-        if self.config.alg == 'MALMEN':
-            val_info = self.model.valid(log=True, steps=val_steps, config=self.config, loader=self.val_loader, val_set=self.val_set)
-        else:
-            val_info = self.validate(log=True, steps=val_steps)
-        self.echo(self.global_iter, val_info, pretty=True)
+        val_info = self.validate(log=True, steps=val_steps)
 
         if self.config.results_dir is not None:
             results_path = f"{self.config.results_dir}/results.json"
@@ -325,6 +318,8 @@ class BaseTrainerSmi:
                 n_bad_mols += 1
             levs.append(lev(outputs[i], gts[i]))
         bleu = corpus_bleu(gt_tokens, output_tokens)
+        if bleu < 0.7 and name == 'post_edit':
+            print(f"output: {outputs}, gt: {gts}, bad_mol")
         
         # logging
         if self.model.training:

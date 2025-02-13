@@ -215,7 +215,7 @@ class GraphSAGEConv(MessagePassing):
         return F.normalize(aggr_out, p = 2, dim = -1)
 
 class MLPAdapterLayer(nn.Module):
-    def __init__(self, in_features, hidden_features, out_features, num_experts=4, top_k=1):
+    def __init__(self, in_features, hidden_features, out_features, moe_lora=True, num_experts=5, top_k=1, all_config=None):
         super().__init__()
         self.num_experts = num_experts
         self.top_k = top_k
@@ -231,8 +231,17 @@ class MLPAdapterLayer(nn.Module):
 
         # Gating mechanism
         self.gate = nn.Linear(in_features, num_experts, bias=False)
+        self.moe_lora=moe_lora
+        self.all_config = all_config
 
     def forward(self, x, seg_ids=None, switches=None):
+        if not self.moe_lora:
+            output = self.lora_B[0](self.lora_A[0](x)) 
+            if switches[1] is not None:
+                switch = switches[1].view(x.size(0), 1, 1)
+                output = output * switch
+            return output
+
         batch_size, seq_length, _ = x.shape
         moe_output = torch.zeros(batch_size, seq_length, x.size(-1), device=x.device)
 
@@ -240,6 +249,7 @@ class MLPAdapterLayer(nn.Module):
             raise ValueError("seg_ids must be provided for segment-based MoE!")
 
         # Iterate through each sample in the batch
+        expert_weights = []
         for batch_idx in range(batch_size):
             unique_segs = torch.unique(seg_ids[batch_idx])
 
@@ -254,6 +264,7 @@ class MLPAdapterLayer(nn.Module):
                 # Compute gating logits and weights
                 gating_logits = self.gate(segment_representations)  # [1, num_experts]
                 gating_weights = F.softmax(gating_logits, dim=-1)  # [1, num_experts]
+                expert_weights.append(gating_weights.cpu())
 
                 # Select top-k experts
                 top_k_weights, top_k_indices = torch.topk(gating_weights, self.top_k, dim=-1)
@@ -271,9 +282,16 @@ class MLPAdapterLayer(nn.Module):
                 moe_output[batch_idx][mask] = segment_output
 
         # Optionally apply switches
-        if switches is not None:
-            switches = switches.view(batch_size, 1, 1)
-            moe_output = moe_output * switches
+        if switches[1] is not None:
+            switch = switches[1].view(batch_size, 1, 1)
+            moe_output = moe_output * switch
+        
+        # if switches[0] is not None and switches[0] >=0:
+        #     if 'smiedit' in self.all_config.args.config_path:
+        #         task = 'smiedit'
+        #     else:
+        #         task = 'capedit'
+        #     torch.save(expert_weights, f"results/moe/{task}/{self.all_config.model_name}/encoder/{self.all_config.args.seed}_{switches[0]}.pt")
 
         return moe_output
 
@@ -292,7 +310,7 @@ class GNNGraphCL(nn.Module):
         node representations
 
     """
-    def __init__(self, num_layer, emb_dim, JK = "last", drop_ratio = 0, gnn_type = "gin", lora_layer=False, **kwargs):
+    def __init__(self, num_layer, emb_dim, JK = "last", drop_ratio = 0, gnn_type = "gin", lora_layer=False, moe_lora=True, all_config=None):
         super(GNNGraphCL, self).__init__()
         self.num_layer = num_layer
         self.drop_ratio = drop_ratio
@@ -329,7 +347,7 @@ class GNNGraphCL(nn.Module):
 
         self.num_layer = num_layer
         if lora_layer:
-            self.lora_adapter = MLPAdapterLayer(emb_dim, emb_dim, emb_dim, num_experts=4, top_k=1)
+            self.lora_adapter = MLPAdapterLayer(emb_dim, emb_dim, emb_dim, moe_lora=moe_lora, num_experts=5, top_k=1, all_config=all_config)
         
         self.lora_layer = lora_layer
 

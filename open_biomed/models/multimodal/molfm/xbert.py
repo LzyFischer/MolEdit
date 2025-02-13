@@ -166,10 +166,10 @@ def load_tf_weights_in_bert(model, config, tf_checkpoint_path):
     return model
 
 class LoRALayer(nn.Module):
-    def __init__(self, in_features, out_features, rank=8, alpha=16):
+    def __init__(self, in_features, out_features, config, rank=8, alpha=16):
         super().__init__()
         self.scaling = alpha / rank
-        num_experts = 4
+        num_experts = 5
         self.num_experts = num_experts
         self.top_k = 1
 
@@ -186,14 +186,26 @@ class LoRALayer(nn.Module):
 
         self.out_features = out_features
 
+        self.config=config
+
     def forward(self, x, seg_ids=None, switches=None):
+        if switches is None or switches[1] is None:
+            switches = [None, None]
+            switches[1] = torch.zeros(x.shape[0], device=x.device)
+        if not self.config.moe_lora:
+            output = self.lora_B[0](self.lora_A[0](x)) 
+            if switches[1] is not None:
+                switch = switches[1].view(x.size(0), 1, 1)
+                output = output * switch
+            return output
+
         batch_size, seq_length, _ = x.shape
         moe_output = torch.zeros(batch_size, seq_length, self.out_features, device=x.device)
-        pdb.set_trace()
         if seg_ids is None:
             raise ValueError("seg_ids must be provided for segment-based MoE!")
 
         # Step 1: Identify unique segments per sample
+        expert_weights = []
         for batch_idx in range(batch_size):
             unique_segs = torch.unique(seg_ids[batch_idx])
             
@@ -206,8 +218,10 @@ class LoRALayer(nn.Module):
                 segment_representations = x[batch_idx][mask].mean(dim=0, keepdim=True)  # Aggregate representation
 
                 # Step 3: Compute expert selection via gating
-                gating_logits = self.gate(segment_representations)  # [1, num_experts]
+                gating_logits = self.gate(segment_representations) 
+                gating_logits += 0.01 * torch.randn_like(gating_logits)
                 gating_weights = F.softmax(gating_logits, dim=-1)  # [1, num_experts]
+                expert_weights.append(gating_weights.cpu())
 
                 # Step 4: Select `top_k` experts for this segment
                 top_k_weights, top_k_indices = torch.topk(gating_weights, self.top_k, dim=-1)  # [1, top_k]
@@ -227,10 +241,17 @@ class LoRALayer(nn.Module):
                 moe_output[batch_idx][mask] = segment_output
 
         # Step 6: Apply switches (if provided)
-        if switches is not None:
-            switches = -switches  # -1 = Use MoE, 0 = Skip
-            switches = switches.view(batch_size, 1, 1)
-            moe_output = moe_output * switches
+        if switches[1] is not None:
+            switches[1] = switches[1]  # -1 = Use MoE, 0 = Skip
+            switch = switches[1].view(batch_size, 1, 1)
+            moe_output = moe_output * switch
+        
+        # if switches[0] is not None and switches[0] >=0:
+        #     if 'smiedit' in self.config.all_config.args.config_path:
+        #         task = 'smiedit'
+        #     else:
+        #         task = 'capedit'
+        #     torch.save(expert_weights, f"results/moe/{task}/{self.config.all_config.model_name}/encoder/{self.config.all_config.args.seed}_{switches[0]}.pt")
             
         return moe_output
 
@@ -490,6 +511,8 @@ class BertIntermediate(nn.Module):
             self.intermediate_act_fn = ACT2FN[config.hidden_act]
         else:
             self.intermediate_act_fn = config.hidden_act
+        if lora_layer:
+            self.lora_dense = LoRALayer(config.intermediate_size, config.intermediate_size, config)
         self.lora_layer = lora_layer
 
     def forward(self, hidden_states, seg_ids=None, switches=None):
@@ -509,7 +532,7 @@ class BertOutput(nn.Module):
         self.LayerNorm = nn.LayerNorm(config.hidden_size, eps=config.layer_norm_eps)
         self.dropout = nn.Dropout(config.hidden_dropout_prob)
         if lora_layer:
-            self.lora_dense = LoRALayer(config.intermediate_size, config.hidden_size)
+            self.lora_dense = LoRALayer(config.intermediate_size, config.hidden_size, config)
         self.lora_layer=lora_layer
 
     def forward(self, hidden_states: torch.Tensor, input_tensor: torch.Tensor, seg_ids=None, switches=None) -> torch.Tensor:
@@ -519,7 +542,7 @@ class BertOutput(nn.Module):
         The `BertLayer` class is also defined, which inherits from `nn.Module`. It initializes with a configuration object and a layer number, storing the configuration for later use.
         """
         output = self.dense(hidden_states)
-        if self.lora_layer:
+        if self.lora_layer and seg_ids is not None:
             hidden_states = output + self.lora_dense(hidden_states, seg_ids=seg_ids, switches=switches)
         else:
             hidden_states = output

@@ -50,9 +50,8 @@ class SmiEditTrainer(BaseTrainerSmi):
         self.tokenizer = T5Tokenizer.from_pretrained(self.config.cfg['network']['smiles']['model_name_or_path'], max_length=128)
 
     def edit_step(self, batch, training: bool, log_output: bool = False):
-
-        # self.model.train(training)
-        # self.original_model.train(training)
+        self.model.train(training)
+        self.original_model.train(training)
         with torch.no_grad():
             # loc ids
             base_outputs = self.original_model(batch["loc"])
@@ -98,7 +97,7 @@ class SmiEditTrainer(BaseTrainerSmi):
 
         if log_output == True:
             #### get ids
-            post_batch_ids = batch["edit_inner"]["structure"]["input_ids"]
+            post_batch_ids = batch["edit_inner"]["structure"]["input_ids"][:, :128]
             # edit_ids = self.model.decode_ids(batch["edit_inner"], num_beams=5, max_length=128)
             post_edit_ids = edited_model.decode_ids(batch["edit_inner"], num_beams=1, max_length=128)
             post_base_ids = edited_model.decode_ids(batch["loc"], num_beams=1, max_length=128)
@@ -157,6 +156,7 @@ class SmiEditTrainer(BaseTrainerSmi):
             batch, training=True, log_output=log_output
         )
         LOG.info(f"l_total: {l_total}, l_edit: {l_edit}, l_loc: {l_loc}, l_base: {l_base}")
+        info_dict["l_total"] = l_total.item()
 
         if self.global_iter > 0 and self.global_iter % self.config.accumulate_bs == 0:
             grad = torch.nn.utils.clip_grad_norm_(
@@ -179,18 +179,24 @@ class SmiEditTrainer(BaseTrainerSmi):
 
         return info_dict, output_dict
 
-    def _inline_validation_log(self, step, stats, start_time, steps):
+    def _inline_validation_log(self, step, output_list, start_time, steps):
         elapsed = (time.time() - start_time) / (step + 1)
-        prog = f"{step+1}/{steps}".ljust(20)
-        inner_acc = f"{stats['loss/edit_val']:<12.5f}"
-        outer_acc = f"{stats['loss/loc_val']:<12.5f}"
-        # image_acc = f"{stats['image_rephrase/acc_val']:<12.5f}"
-        loc_acc = f"{stats['loc/acc_val']:<12.5f}"
-        # loc_image_acc = f"{stats['image_loc/acc_val']:<12.5f}"
+        edit_outputs = None
+        post_edit_outputs = [item['post_edit_output'] for item in output_list]
+        post_edit_outputs = [item for sublist in post_edit_outputs for item in sublist]
+        gt_outputs = [item['gt_output'] for item in output_list]
+        gt_outputs = [item for sublist in gt_outputs for item in sublist]
+        base_outputs = [item['base_output'] for item in output_list]
+        base_outputs = [item for sublist in base_outputs for item in sublist]
+        post_base_outputs = [item['post_base_output'] for item in output_list]
+        post_base_outputs = [item for sublist in post_base_outputs for item in sublist]
+        # rpr_outputs = [item['rpr_output'] for item in output_list]
+        # rpr_outputs = [item for sublist in rpr_outputs for item in sublist]
+        rpr_outputs = None
+        post_rpr_outputs = [item['post_rpr_output'] for item in output_list]  
+        post_rpr_outputs = [item for sublist in post_rpr_outputs for item in sublist]
 
-        LOG.info(
-          f"Step {prog} outer_acc: {outer_acc} inner_acc: {inner_acc} it_time: {elapsed:.4f} loc_acc: {loc_acc}"
-        )
+        self.evaluate_smi(edit_outputs, gt_outputs, base_outputs, post_edit_outputs, post_base_outputs, rpr_outputs, post_rpr_outputs)
 
     def validate(self, steps=None, log: bool = False):
         if steps is None or steps > len(self.val_set):
@@ -213,38 +219,17 @@ class SmiEditTrainer(BaseTrainerSmi):
             # log steps 
             if (
                 log
-                and (val_step + 1) % self.config.log_interval == 0
             ):
                 self._inline_validation_log(
-                    val_step, averager.average(), start_time, steps
+                    val_step, output_list, start_time, steps
                 )
 
         if log:
-            self._inline_validation_log(val_step, averager.average(), start_time, steps)
+            self._inline_validation_log(val_step, output_list, start_time, steps)
         elapsed = time.time() - start_time
         stats = averager.average()
         stats["eval_time/elapsed"] = elapsed
         stats["eval_time/average"] = elapsed / steps
-
-        # end of epoch, prossess output_list, and generate evaluate info
-        # edit_outputs = [item['edit_output'] for item in output_list]
-        # edit_outputs = [item for sublist in edit_outputs for item in sublist]
-        edit_outputs = None
-        post_edit_outputs = [item['post_edit_output'] for item in output_list]
-        post_edit_outputs = [item for sublist in post_edit_outputs for item in sublist]
-        gt_outputs = [item['gt_output'] for item in output_list]
-        gt_outputs = [item for sublist in gt_outputs for item in sublist]
-        base_outputs = [item['base_output'] for item in output_list]
-        base_outputs = [item for sublist in base_outputs for item in sublist]
-        post_base_outputs = [item['post_base_output'] for item in output_list]
-        post_base_outputs = [item for sublist in post_base_outputs for item in sublist]
-        # rpr_outputs = [item['rpr_output'] for item in output_list]
-        # rpr_outputs = [item for sublist in rpr_outputs for item in sublist]
-        rpr_outputs = None
-        post_rpr_outputs = [item['post_rpr_output'] for item in output_list]  
-        post_rpr_outputs = [item for sublist in post_rpr_outputs for item in sublist]
-
-        self.evaluate_smi(edit_outputs, gt_outputs, base_outputs, post_edit_outputs, post_base_outputs, rpr_outputs, post_rpr_outputs)
 
         return stats
         

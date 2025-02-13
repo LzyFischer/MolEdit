@@ -80,12 +80,16 @@ def get_model(config):
         model = BertClassifier(config.model_name)
     elif config.model_name == "MoMu" or config.model_name == 'MolFM':
         if config.args.config_path.split('/')[2] == 'smiedit':
-            model = Text2SMILESModel(config.cfg['network'])
+            config.cfg['network']['text']['moe_lora'] = config.args.moe_lora
+            config.cfg['network']['smiles']['moe_lora'] = config.args.moe_lora
+            model = Text2SMILESModel(config.cfg['network'], config)
         elif config.args.config_path.split('/')[2] == 'capedit':
+            config.cfg['network']['text']['moe_lora'] = config.args.moe_lora
+            config.cfg['network']['graph']['moe_lora'] = config.args.moe_lora
             if config.cfg["data"]["mol"]["featurizer"]["structure"]["name"] == "MultiScale":
-                model = GraphEnhancedMolCapModel(config.cfg["network"])
+                model = GraphEnhancedMolCapModel(config.cfg["network"], config)
             else:
-                model = MolCapModel(config.cfg["network"])
+                model = MolCapModel(config.cfg["network"], config)
         else:
             raise ValueError(
             f"The existing tasks can only be smiedit or capedit"

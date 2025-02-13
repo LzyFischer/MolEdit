@@ -72,8 +72,12 @@ def add_arguments(parser):
     parser.add_argument("--wandb", type=str, default='False', choices=['True', 'False'])
     parser.add_argument("--edit_module", type=str, default='all', choices=['all', 'encoder', 'decoder'])
     parser.add_argument("--train_log_output", type=str, default='False', choices=['True', 'False'])
-
-
+    parser.add_argument("--cedit", type=float, default=10.0)
+    parser.add_argument("--seed", type=int, default=None)
+    parser.add_argument("--loc", type=str, default="False", choices=["True", "False"])
+    parser.add_argument("--expertise", type=str, default="all", choices=["type", "function", "origin", "property", "structure", "all"])
+    parser.add_argument("--moe_lora", type=str, default="True", choices=["True", "False"])
+    parser.add_argument("--switch_type", type=str, default="Origin", choices=['Origin', "No", "Expertise"])
 
 if __name__ == "__main__":
     logging.basicConfig(
@@ -89,9 +93,14 @@ if __name__ == "__main__":
     args = parser.parse_args()
     # str2bool
     args.wandb = True if args.wandb == 'True' else False
+    args.loc = True if args.loc == 'True' else False
+    args.moe_lora = True if args.moe_lora == 'True' else False
     args.train_log_output = True if args.train_log_output == 'True' else False
 
     device = torch.device(args.device)
+    # set random seed
+    if args.seed is not None:
+        torch.manual_seed(args.seed)
 
     config = json.load(open(args.config_path))
 
@@ -100,8 +109,13 @@ if __name__ == "__main__":
     edit_model_name = config['edit_config_path'].split('/')[1]
 
     training_hparams = EDIT_HPARAMS_DICT[edit_model_name].from_hparams(config['edit_config_path'], config, args)
-    train_dataset = SUPPORTED_CAPEDIT_DATASET[args.dataset](os.path.join(args.dataset_path, 'train.json'), None, training_hparams)
-    eval_dataset = SUPPORTED_CAPEDIT_DATASET[args.dataset](os.path.join(args.dataset_path, 'test.json'), None, training_hparams)
+
+    if args.expertise == "all":
+        train_dataset = SUPPORTED_CAPEDIT_DATASET[args.dataset](os.path.join(args.dataset_path, 'train.json'), None, training_hparams)
+        eval_dataset = SUPPORTED_CAPEDIT_DATASET[args.dataset](os.path.join(args.dataset_path, 'test.json'), None, training_hparams)
+    else:
+        train_dataset = SUPPORTED_CAPEDIT_DATASET[args.dataset](os.path.join(args.dataset_path, f'train_{args.expertise}.json'), None, training_hparams)
+        eval_dataset = SUPPORTED_CAPEDIT_DATASET[args.dataset](os.path.join(args.dataset_path, f'test_{args.expertise}.json'), None, training_hparams)
     # load model and knowledge editing model
     """load the model and load the pretrained weights"""
     
@@ -113,10 +127,12 @@ if __name__ == "__main__":
             wandb.init(mode='disabled')
         
         # initialize model
+        config['network']['text']['moe_lora'] = args.moe_lora
+        config['network']['graph']['moe_lora'] = args.moe_lora
         if config["data"]["mol"]["featurizer"]["structure"]["name"] == "MultiScale":
-            model = GraphEnhancedMolCapModel(config["network"])
+            model = GraphEnhancedMolCapModel(config["network"], all_config=config)
         else:
-            model = MolCapModel(config["network"])
+            model = MolCapModel(config["network"], all_config=config)
         model = model.to(device)
 
         # load state_dict

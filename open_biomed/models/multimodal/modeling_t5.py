@@ -14,10 +14,11 @@
 # limitations under the License.
 """ PyTorch T5 model. """
 
-
+import datetime
 import copy
 import math
 import os
+
 
 import torch
 import torch.nn.functional as F
@@ -431,15 +432,28 @@ class MoELoRALayer(nn.Module):
         self.gate_lora.weight.data.fill_(1.0) 
         self.gate_lora.bias.data.fill_(1.0)
 
+        self.config = config
+
     def forward(self, hidden_states, switches=None):
         """
         - `hidden_states`: [batch_size, seq_length, d_ff]
         - `switches`: Optional (-1 = use MoE, 0 = disable)
         """
+        if switches is None or switches[1] is None:
+            switches = [None, None]
+            switches[1] = torch.ones(hidden_states.shape[0], device=hidden_states.device)
+        if not self.config.moe_lora:
+            output = self.lora_B[0](self.lora_A[0](hidden_states))
+            if switches[1] is not None:
+                switches[1] = switches.view(hidden_states.size(0), 1, 1)
+                output = output * switches[1]
+            return output
+
         batch_size, seq_length, _ = hidden_states.shape
         
         # **Step 1: Compute Expert Selection for Each Token**
         gate_logits = self.gate_lora(hidden_states)  # [batch_size, seq_length, num_experts]
+        gate_logits += 0.01 * torch.randn_like(gate_logits)
         expert_weights = F.softmax(gate_logits, dim=-1)  # Probability distribution over experts
 
         # **Step 2: Select Top-k Experts (Sparse Computation)**
@@ -467,28 +481,21 @@ class MoELoRALayer(nn.Module):
             # Accumulate weighted expert outputs
             moe_output += expert_outputs.view(batch_size, seq_length, -1) * expert_weight
 
-        # # **Step 4: Apply Second LoRA Transformation**
-        # for i in range(top_k):
-        #     expert_idx = top_k_indices[:, :, i]
-        #     expert_weight = top_k_weights[:, :, i].unsqueeze(-1)
-
-        #     selected_experts = expert_idx.flatten()
-        #     expert_outputs = torch.zeros_like(hidden_states.view(-1, hidden_states.shape[-1]))
-
-        #     for expert_id in range(self.lora_expert_num):
-        #         mask = selected_experts == expert_id
-        #         if mask.any():
-        #             expert_outputs[mask] = self.lora_B2[expert_id](self.lora_A2[expert_id](moe_output.view(-1, hidden_states.shape[-1])[mask]))
-
-        #     moe_output += expert_outputs.view(batch_size, seq_length, -1) * expert_weight
-
-        # **Step 5: Apply MoE Scaling and Switch Control**
         moe_output = moe_output * (self.lora_attn_alpha / self.is_lora)
 
-        if switches is not None:
-            switches = switches  # -1 = use MoE, 0 = disable
-            switches = switches.view(batch_size, 1, 1)
-            moe_output = moe_output * switches
+        # batch_size, seq_length, _ = hidden_states.shape
+        # moe_output = hidden_states.clone()  # 保留原始输入作为残差
+
+        if switches[1] is not None:
+            switch = switches[1].view(batch_size, 1, 1)
+            moe_output = moe_output * switch
+        # if switches[0] is not None and switches[0] >=0:
+        #     if 'smiedit' in self.config.all_config.args.config_path:
+        #         task = 'smiedit'
+        #     else:
+        #         task = 'capedit'
+        #     torch.save(expert_weights, f"results/moe/{task}/{self.config.all_config.model_name}/decoder/{self.config.all_config.args.seed}_{switches[0]}.pt")
+            
 
         return moe_output
 
@@ -524,8 +531,8 @@ class T5LayerFF(nn.Module):
             hidden_states = hidden_states + self.dropout(forwarded_states) + self.moe_lora(hidden_states, switches)
         else:
             hidden_states = hidden_states + self.dropout(forwarded_states)
-        if torch.isnan(hidden_states).any():
-            pdb.set_trace()
+        # if torch.isnan(hidden_states).any():
+        #     pdb.set_trace()
         # pdb.set_trace()
         return hidden_states
 

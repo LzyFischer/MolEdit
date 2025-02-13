@@ -9,7 +9,7 @@
 
 results/*
 hugging_cache
-
+draw
 #files
 *.csv
 *.pt
