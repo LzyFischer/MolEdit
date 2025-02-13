@@ -22,7 +22,7 @@ edit_lr: 1e-4
 lr_lr: 1e-4
 lr_scale: 1.0
 seed: 42
-cedit: 0.1
+cedit: 10.0
 iedit: 0.1
 cloc: 1.0
 cbase: 1.0

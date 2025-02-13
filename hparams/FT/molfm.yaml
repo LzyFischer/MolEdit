@@ -27,3 +27,5 @@ attn_module_tmp: "model.layers.{}.self_attn"
 ln_f_module: "model.norm"
 lm_head_module: "lm_head"
 model_parallel: false
+cedit: 0.1
+cloc: 1.0

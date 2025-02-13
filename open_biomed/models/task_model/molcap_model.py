@@ -11,11 +11,11 @@ from utils.mol_utils import convert_pyg_batch
 from torch_geometric.utils import to_dense_batch
 
 class MolCapModel(nn.Module):
-    def __init__(self, config):
+    def __init__(self, config, all_config):
         super(MolCapModel, self).__init__()
-        self.generate_model = MolT5(config["text"])
+        self.generate_model = MolT5(config["text"], all_config=all_config)
         if "structure" in config:
-            self.encode_model = SUPPORTED_MOL_ENCODER[config["structure"]["name"]](**config["structure"])
+            self.encode_model = SUPPORTED_MOL_ENCODER[config["structure"]["name"]](**config["structure"], all_config=all_config)
             self.max_n_nodes = config["structure"]["max_n_nodes"]
         else:
             self.encode_model = None
@@ -54,10 +54,10 @@ class MolCapModel(nn.Module):
         )
 
 class GraphEnhancedMolCapModel(nn.Module):
-    def __init__(self, config):
+    def __init__(self, config, all_config):
         super(GraphEnhancedMolCapModel, self).__init__()
-        self.generate_model = MolT5(config["text"])
-        self.graph_encoder = SUPPORTED_MOL_ENCODER[config["graph"]["name"]](config["graph"])
+        self.generate_model = MolT5(config["text"], all_config)
+        self.graph_encoder = SUPPORTED_MOL_ENCODER[config["graph"]["name"]](config["graph"], all_config)
         if "init_checkpoint" in config["graph"]:
             ckpt = torch.load(config["graph"]["init_checkpoint"])
             if "param_key" in config["graph"]:
@@ -88,21 +88,23 @@ class GraphEnhancedMolCapModel(nn.Module):
         )
 
     def decode(self, mol, num_beams, max_length, switches=None):
-        h, encoder_attention_mask = self.encode(mol)
+        h, encoder_attention_mask = self.encode(mol, switches=switches)
         return self.generate_model.decode(
             encoder_outputs=h,
             encoder_attention_mask=encoder_attention_mask,
             num_beams=num_beams,
-            max_length=max_length
+            max_length=max_length,
+            switches=switches
         )
 
     def decode_ids(self, mol, num_beams, max_length, switches=None):
-        h, encoder_attention_mask = self.encode(mol)
+        h, encoder_attention_mask = self.encode(mol,switches=switches)
         return self.generate_model.decode_ids(
             encoder_outputs=h,
             encoder_attention_mask=encoder_attention_mask,
             num_beams=num_beams,
-            max_length=max_length
+            max_length=max_length,
+            switches=switches
         )
 
     def get_embedding(self, mol):

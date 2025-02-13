@@ -8,7 +8,7 @@ import pdb
 from accelerate import Accelerator
 
 class MolT5(MolEncoder, TextEncoder):
-    def __init__(self, config):
+    def __init__(self, config, all_config=None):
         super(MolT5, self).__init__()
 
         ## update config
@@ -16,11 +16,11 @@ class MolT5(MolEncoder, TextEncoder):
         try:
             t5_config.update({'is_lora': config['is_lora'], 'lora_attn_alpha': config['lora_attn_alpha'], 
             'lora_dropout': config['lora_dropout'], 'lora_r_dropout': config['lora_r_dropout'], 
-            'lora_expert_num': config['lora_expert_num'], 'lora_layer': config['lora_layer']})
+            'lora_expert_num': config['lora_expert_num'], 'lora_layer': config['lora_layer'], 'moe_lora': config['moe_lora'], 'all_config': all_config})
         except:
             t5_config.update({'is_lora': None, 'lora_attn_alpha': None, 
             'lora_dropout': None, 'lora_r_dropout': None, 
-            'lora_expert_num': None, 'lora_layer': None})
+            'lora_expert_num': None, 'lora_layer': None, 'moe_lora': config['moe_lora'], 'all_config': all_config})
 
         self.main_model = T5ForConditionalGeneration.from_pretrained(config['model_name_or_path'], config=t5_config)
         self.tokenizer = T5Tokenizer.from_pretrained(config['model_name_or_path'])

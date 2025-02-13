@@ -10,9 +10,9 @@ from models.multimodal.molt5 import MolT5
 import pdb
 
 class Text2SMILESModel(nn.Module):
-    def __init__(self, config):
+    def __init__(self, config, all_config=None):
         super(Text2SMILESModel, self).__init__()
-        self.generate_model = MolT5(config["smiles"])
+        self.generate_model = MolT5(config["smiles"], all_config=all_config)
         if "text" in config:
             if "config_path" in config["text"]:
                 text_config = json.load(open(config["text"]["config_path"]))
@@ -20,8 +20,9 @@ class Text2SMILESModel(nn.Module):
                 text_config["use_num_layers"] = config["text"]["use_num_layers"]
             else:
                 text_config = config["text"]
-            self.text_encoder = SUPPORTED_TEXT_ENCODER[config["text"]["name"]](text_config)
+            self.text_encoder = SUPPORTED_TEXT_ENCODER[config["text"]["name"]](text_config, all_config=all_config)
             if "init_checkpoint" in config["text"]:
+                pdb.set_trace()
                 ckpt = torch.load(config["text"]["init_checkpoint"])
                 if "param_key" in config["text"]:
                     ckpt = ckpt[config["text"]["param_key"]]

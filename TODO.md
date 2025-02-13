@@ -1,3 +1,40 @@
+# 2.9 TODO
+1. plan
+   1. 修改完introduction / benchmark / method
+   2. ablation study
+   3. appendix：smiles, caption
+   4. dataset illustration
+   5. output illustration
+   6. 实验部分写
+
+
+# 2.8 TODO
+1. 可能原因
+   1. 默认是打开开关的 （base）
+   2. 效果不好，初始化？
+
+
+
+# 2.6 TODO
+1. main exp
+   1. smi
+      1. mend 1e-5 momu molfm
+      2. moledit 1e-4 momu molfm (10:1)
+      3. ft 1e-4 momu molfm 0.1
+   2. 
+
+
+
+# 2.5
+## Think
+1. useful: threshold / cedit / lr (bad) / batch_size
+2. threshold 很高应该也没有影响到edit的效果
+3. switch没写错
+4. 
+
+
+
+
 # 1.31 
 ## Think
 1. batch_size 不一致，但是即使loss很小了，但是效果还是不好

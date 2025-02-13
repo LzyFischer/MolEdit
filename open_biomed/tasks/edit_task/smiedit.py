@@ -61,6 +61,11 @@ def add_arguments(parser):
     parser.add_argument("--wandb", type=str, default=False, choices=['True', 'False'])
     parser.add_argument("--edit_module", type=str, default='all', choices=['all', 'encoder', 'decoder'])
     parser.add_argument("--train_log_output", type=str, default='False', choices=['True', 'False'])
+    parser.add_argument("--cedit", type=float, default=10.0)
+    parser.add_argument("--seed", type=int, default=None)
+    parser.add_argument("--loc", type=str, default="False", choices=["True", "False"])
+    parser.add_argument("--moe_lora", type=str, default="True", choices=["True", "False"])
+    parser.add_argument("--switch_type", type=str, default="Origin", choices=['Origin', "No", "Expertise"])
 
 
 from easyeditor.trainer.training_hparams import MENDMultimodalTrainingHparams
@@ -82,8 +87,6 @@ if __name__ == "__main__":
         datefmt="%m/%d/%Y %H:%M:%S",
         level=logging.INFO,
     )
-    # set random seed
-    torch.manual_seed(0)
     
     # load config
     parser = argparse.ArgumentParser()
@@ -91,8 +94,13 @@ if __name__ == "__main__":
     args = parser.parse_args()
     # str2bool
     args.wandb = True if args.wandb == 'True' else False
+    args.loc = True if args.loc == 'True' else False
     args.train_log_output = True if args.train_log_output == 'True' else False
+    args.moe_lora = True if args.moe_lora == 'True' else False
     device = torch.device(args.device)
+    # set random seed
+    if args.seed is not None:
+        torch.manual_seed(args.seed)
 
     config = json.load(open(args.config_path))
 
@@ -113,6 +121,8 @@ if __name__ == "__main__":
             wandb.init(mode='disabled')
         
         # initialize model
+        config['network']['text']['moe_lora'] = args.moe_lora
+        config['network']['smiles']['moe_lora'] = args.moe_lora
         model = Text2SMILESModel(config["network"])
         model = model.to(device)
 

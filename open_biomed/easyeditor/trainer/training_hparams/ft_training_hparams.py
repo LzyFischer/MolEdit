@@ -38,6 +38,9 @@ class FTHyperParams(HyperParams):
     args: Any = None
     max_epochs: int = 100
 
+    cedit: float = 0.1
+    cloc: float = 1.0
+
     loc: str = None
 
     @classmethod
@@ -63,5 +66,6 @@ class FTHyperParams(HyperParams):
             config['val_batch_size'] = args.batch_size
             config['lr'] = args.lr
             config['device'] = int(config['args'].device.split(":")[-1])
+            config['cedit'] = config['args'].cedit
             
         return cls(**config)
