@@ -28,7 +28,7 @@ val_reg: None # early
 n_iter: 30
 eps_expand: coverage
 
-edit_lr: 1e-4
+edit_lr: 3e-4
 lr_lr: 1e-4
 lr_scale: 1.0
 seed: 42
