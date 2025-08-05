@@ -1,15 +1,5 @@
 # MolEdit
 
-## Deadline
-- 12.30: Idea Formulation
-- 12.31: Idea Implementation (coding)
-- 1.1: Idea Implementation (in a pipeline), beging exp
-- 1.2: Idea got unpar performance
-- 1.3: exp
-- 1.4: exp
-- 1.5: finish exp
-- 1.6 - 1.9: finish writing
-
 
 ## File Structure
 ```js
@@ -82,12 +72,12 @@ timm
 
 
 ### Scripts
-Download the ckpts for the base model first in https://myuva-my.sharepoint.com/:u:/g/personal/vjd5zr_virginia_edu/EbKuFgWc3ktHmMw-Gf_oBHsByWS7qAQi39JEQoN0Q1GwMw?e=DLwRlU.
+Download the ckpts for the base model first.
 1. **Train SmiEditing (Text2Smi)**
 ```bash
 bash scripts/multimodal/smiedit/train.sh cuda:0
 ```
-2. **Train CapEditing (Mol2Text)**
+1. **Train CapEditing (Mol2Text)**
 ```bash
 bash scripts/multimodal/capedit/train.sh cuda:0
 ```
@@ -129,7 +119,3 @@ mostly for training hyper params setting, such as logging interval, and lr. Also
 mostly for model parameter setting
 #### 3. self.config.args
 not fully utilized right now, mostly for path definition, and device
-
-
-## TODO
-**Patrick:** Implement **SERAC** for **momu**. We can reference this website: https://github.com/zjunlp/EasyEdit/blob/main/easyeditor/trainer/algs/SERAC.py for original SERAC implementation, and <ins>./OpenBioMed/open_biomed/easyeditor/trainer/algs/MEND.py</ins> for adaption reference.
